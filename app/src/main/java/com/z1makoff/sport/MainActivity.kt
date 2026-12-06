@@ -15,9 +15,11 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
-        val dao = (application as SportApp).dao
+        val app = application as SportApp
+        val dao = app.dao
+        val strength = app.strength
         setContent {
-            SportTheme { SportNav(dao) }
+            SportTheme { SportNav(dao, strength) }
         }
     }
 }

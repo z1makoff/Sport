@@ -7,13 +7,17 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.z1makoff.sport.data.SportDao
+import com.z1makoff.sport.strength.StrengthDao
 import com.z1makoff.sport.ui.detail.DetailScreen
 import com.z1makoff.sport.ui.edit.EditWorkoutScreen
 import com.z1makoff.sport.ui.home.HomeScreen
 import com.z1makoff.sport.ui.run.RunScreen
+import com.z1makoff.sport.ui.strength.StrengthDayScreen
+import com.z1makoff.sport.ui.strength.StrengthDaysSection
+import com.z1makoff.sport.ui.strength.StrengthSessionScreen
 
 @Composable
-fun SportNav(dao: SportDao) {
+fun SportNav(dao: SportDao, strength: StrengthDao) {
     val nav = rememberNavController()
     val idArg = listOf(navArgument("id") { type = NavType.LongType })
     NavHost(nav, startDestination = "home") {
@@ -22,6 +26,22 @@ fun SportNav(dao: SportDao) {
                 dao = dao,
                 onOpen = { nav.navigate("detail/$it") },
                 onCreate = { nav.navigate("edit/0") },
+                header = { StrengthDaysSection(strength) { nav.navigate("strength/$it") } },
+            )
+        }
+        composable("strength/{id}", idArg) { entry ->
+            StrengthDayScreen(
+                dao = strength,
+                dayId = entry.arguments!!.getLong("id"),
+                onOpenSession = { nav.navigate("strength-session/$it") },
+                onBack = { nav.popBackStack() },
+            )
+        }
+        composable("strength-session/{id}", idArg) { entry ->
+            StrengthSessionScreen(
+                dao = strength,
+                sessionId = entry.arguments!!.getLong("id"),
+                onClose = { nav.popBackStack() },
             )
         }
         composable("edit/{id}", idArg) { entry ->
