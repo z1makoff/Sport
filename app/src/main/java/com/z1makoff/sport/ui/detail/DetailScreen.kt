@@ -112,7 +112,12 @@ fun DetailScreen(dao: SportDao, workoutId: Long, onStart: () -> Unit, onEdit: ()
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    )
+                ) {
                     Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         if (best == null) {
                             Text("Рекорда пока нет", style = MaterialTheme.typography.titleMedium)

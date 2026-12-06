@@ -50,6 +50,12 @@ class Cues(context: Context) {
         v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
     }
 
+    fun vibratePattern(timings: LongArray) {
+        val v = vibrator ?: return
+        if (!v.hasVibrator()) return
+        v.vibrate(VibrationEffect.createWaveform(timings, -1))
+    }
+
     fun release() {
         tts?.stop()
         tts?.shutdown()

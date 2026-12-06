@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -89,21 +90,39 @@ fun RunningScreen(dao: SportDao, bottomBar: @Composable () -> Unit) {
         topBar = { TopAppBar(title = { Text("Бег", fontWeight = FontWeight.Bold) }) },
         bottomBar = bottomBar,
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { dialog = RunDialog.New },
-                icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                text = { Text("Пробежка") },
-            )
+            if (!runs.isNullOrEmpty()) {
+                ExtendedFloatingActionButton(
+                    onClick = { dialog = RunDialog.New },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                    text = { Text("Пробежка", fontWeight = FontWeight.SemiBold) },
+                )
+            }
         },
     ) { pad ->
         val list = runs ?: return@Scaffold
         if (list.isEmpty()) {
-            Box(Modifier.fillMaxSize().padding(pad).padding(32.dp), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.fillMaxSize().padding(pad).padding(32.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Text(
-                    "Пока нет пробежек.\nНажми «Пробежка» и впиши дистанцию и время: темп, скорость и статистика посчитаются сами.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    "Пока нет пробежек",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
                 )
+                Text(
+                    "Впиши дистанцию и время — темп, скорость и статистика посчитаются сами, а день отметится в календаре.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                Button(onClick = { dialog = RunDialog.New }) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Text("  Записать первую пробежку", fontWeight = FontWeight.SemiBold)
+                }
             }
             return@Scaffold
         }
@@ -205,7 +224,12 @@ fun RunningScreen(dao: SportDao, bottomBar: @Composable () -> Unit) {
 
 @Composable
 private fun Section(title: String, content: @Composable () -> Unit) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        )
+    ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             content()

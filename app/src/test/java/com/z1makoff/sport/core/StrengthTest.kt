@@ -56,5 +56,9 @@ class StrengthTest {
         assertEquals("1 ч 15 мин", formatDuration(4_500_000L))
         assertEquals(120_000L, sessionDurationMs(1_000_000L, 1_120_000L))
         assertEquals(0L, sessionDurationMs(2_000_000L, 1_000_000L))
+
+        assertEquals("подход 1 из 6", nextSetLabel(6, 0))
+        assertEquals("подход 2 из 6", nextSetLabel(6, 1))
+        assertEquals("все 6 подх. выполнены", nextSetLabel(6, 6))
     }
 }

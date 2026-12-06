@@ -1,5 +1,10 @@
 package com.z1makoff.sport.ui.strength
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -12,27 +17,35 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -42,6 +55,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -50,7 +64,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -65,12 +81,14 @@ import com.z1makoff.sport.core.formatReps
 import com.z1makoff.sport.core.formatRest
 import com.z1makoff.sport.core.formatTime
 import com.z1makoff.sport.core.formatWeight
+import com.z1makoff.sport.core.nextSetLabel
 import com.z1makoff.sport.core.parseReps
 import com.z1makoff.sport.core.parseWeight
 import com.z1makoff.sport.core.planBeaten
 import com.z1makoff.sport.core.planLabel
 import com.z1makoff.sport.core.repsSummary
 import com.z1makoff.sport.core.sessionDurationMs
+import com.z1makoff.sport.service.TimerService
 import com.z1makoff.sport.strength.EntryEntity
 import com.z1makoff.sport.strength.SessionEntity
 import com.z1makoff.sport.strength.StrengthDao
@@ -93,16 +111,26 @@ private sealed interface SessionExerciseDialog {
     data class Edit(val index: Int, val ui: EntryUi) : SessionExerciseDialog
 }
 
+private data class RestTimerState(
+    val label: String,
+    val nextSetHint: String,
+    val totalSec: Int,
+    val endAtMs: Long,
+)
+
+private val QUICK_REST_PRESETS = listOf(60, 120, 180)
+private val REST_DONE_VIBRATION = longArrayOf(0, 300, 150, 300, 150, 450)
+
 /**
- * The gym screen: each exercise with its plan, weight, per-exercise rest timer,
- * and automatic workout duration tracking from start to finish.
+ * The gym screen: each exercise with its plan, weight, per-exercise rest countdown timer
+ * (works with screen on or in background notification), and automatic workout duration tracking.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StrengthSessionScreen(dao: StrengthDao, sessionId: Long, onClose: () -> Unit) {
     val context = LocalContext.current
+    val view = LocalView.current
     val cues = remember(context) { Cues(context) }
-    DisposableEffect(cues) { onDispose { cues.release() } }
 
     var session by remember { mutableStateOf<SessionEntity?>(null) }
     var dayName by remember { mutableStateOf("") }
@@ -115,13 +143,30 @@ fun StrengthSessionScreen(dao: StrengthDao, sessionId: Long, onClose: () -> Unit
     // Live elapsed workout time while the session is active.
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-    // Per-exercise rest countdown timer.
-    var restLabel by remember { mutableStateOf<String?>(null) }
-    var restEndAtMs by remember { mutableStateOf<Long?>(null) }
+    // Rest countdown timer between sets.
+    var restTimer by remember { mutableStateOf<RestTimerState?>(null) }
     var restRemainingMs by remember { mutableLongStateOf(0L) }
     var restDone by remember { mutableStateOf(false) }
+    var restVersion by remember { mutableIntStateOf(0) }
+    var pendingNotifAsked by remember { mutableStateOf(false) }
+
+    val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     val scope = rememberCoroutineScope()
+
+    DisposableEffect(cues) {
+        onDispose {
+            view.keepScreenOn = false
+            TimerService.stop(context)
+            cues.release()
+        }
+    }
+
+    val restActive = restTimer != null && !restDone
+    DisposableEffect(restActive) {
+        view.keepScreenOn = restActive
+        onDispose { view.keepScreenOn = false }
+    }
 
     LaunchedEffect(sessionId) {
         val s = dao.sessionOnce(sessionId) ?: run { onClose(); return@LaunchedEffect }
@@ -143,35 +188,86 @@ fun StrengthSessionScreen(dao: StrengthDao, sessionId: Long, onClose: () -> Unit
         }
     }
 
-    LaunchedEffect(restEndAtMs) {
-        val end = restEndAtMs ?: return@LaunchedEffect
+    LaunchedEffect(restTimer, restVersion) {
+        val timer = restTimer ?: return@LaunchedEffect
         restDone = false
         while (true) {
-            val left = (end - System.currentTimeMillis()).coerceAtLeast(0L)
+            val left = (timer.endAtMs - System.currentTimeMillis()).coerceAtLeast(0L)
             restRemainingMs = left
             if (left == 0L) {
                 restDone = true
-                cues.vibrate(400)
-                cues.say("Отдых закончен")
+                TimerService.stop(context)
+                TimerService.alertRestDone(
+                    context = context,
+                    title = "Пора идти дальше!",
+                    subtitle = "${timer.label} · ${timer.nextSetHint}",
+                )
+                cues.vibratePattern(REST_DONE_VIBRATION)
+                cues.beep(long = true)
+                cues.say("Отдых закончен, пора дальше")
                 break
             }
-            delay(250L)
+            delay(200L)
         }
     }
 
-    fun startRest(exerciseName: String, restSec: Int) {
+    fun startRest(label: String, nextSetHint: String, restSec: Int) {
         if (restSec <= 0) return
-        restLabel = exerciseName
+        if (Build.VERSION.SDK_INT >= 33 && !pendingNotifAsked) {
+            pendingNotifAsked = true
+            notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        TimerService.clearRestAlert(context)
+        val end = System.currentTimeMillis() + restSec * 1000L
         restDone = false
         restRemainingMs = restSec * 1000L
-        restEndAtMs = System.currentTimeMillis() + restSec * 1000L
+        restTimer = RestTimerState(
+            label = label,
+            nextSetHint = nextSetHint,
+            totalSec = restSec,
+            endAtMs = end,
+        )
+        restVersion++
+        TimerService.showCountdown(context, "Отдых · $label", nextSetHint, end)
+    }
+
+    fun adjustRest(deltaSec: Int) {
+        val current = restTimer ?: return
+        val now = System.currentTimeMillis()
+        val base = maxOf(current.endAtMs, now)
+        val newEnd = (base + deltaSec * 1000L).coerceAtLeast(now + 1000L)
+        val newTotal = maxOf(current.totalSec, ((newEnd - now) / 1000L).toInt())
+        restDone = false
+        restTimer = current.copy(endAtMs = newEnd, totalSec = newTotal)
+        restVersion++
+        TimerService.clearRestAlert(context)
+        TimerService.showCountdown(context, "Отдых · ${current.label}", current.nextSetHint, newEnd)
     }
 
     fun stopRest() {
-        restLabel = null
-        restEndAtMs = null
+        restTimer = null
         restRemainingMs = 0L
         restDone = false
+        TimerService.stop(context)
+        TimerService.clearRestAlert(context)
+    }
+
+    fun finishWorkout() {
+        val current = session ?: return
+        stopRest()
+        scope.launch {
+            if (!current.finished) {
+                val finishNow = System.currentTimeMillis()
+                dao.updateSession(
+                    current.copy(
+                        finished = true,
+                        finishedAt = finishNow,
+                        durationMs = sessionDurationMs(current.startedAt, finishNow),
+                    )
+                )
+            }
+            onClose()
+        }
     }
 
     fun change(index: Int, ui: EntryUi) {
@@ -184,6 +280,9 @@ fun StrengthSessionScreen(dao: StrengthDao, sessionId: Long, onClose: () -> Unit
         scope.launch { dao.updateEntry(entry) }
     }
 
+    val doneSets = items.sumOf { ui -> ui.reps.count { it.isNotBlank() } }
+    val plannedSets = items.sumOf { it.entry.sets }
+
     val s = session
     Scaffold(
         topBar = {
@@ -194,8 +293,9 @@ fun StrengthSessionScreen(dao: StrengthDao, sessionId: Long, onClose: () -> Unit
                         if (s != null) {
                             if (!s.finished) {
                                 val elapsed = sessionDurationMs(s.startedAt, nowMs)
+                                val setsPart = if (plannedSets > 0) " · $doneSets/$plannedSets подх." else ""
                                 Text(
-                                    "идёт ${formatTime(elapsed)}",
+                                    "идёт ${formatTime(elapsed)}$setsPart",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontFamily = FontFamily.Monospace,
                                     color = MaterialTheme.colorScheme.primary,
@@ -221,6 +321,11 @@ fun StrengthSessionScreen(dao: StrengthDao, sessionId: Long, onClose: () -> Unit
                     IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад") }
                 },
                 actions = {
+                    if (s != null && !s.finished) {
+                        TextButton(onClick = { finishWorkout() }) {
+                            Text("Завершить", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                     IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, contentDescription = "Удалить") }
                 },
             )
@@ -228,23 +333,26 @@ fun StrengthSessionScreen(dao: StrengthDao, sessionId: Long, onClose: () -> Unit
     ) { pad ->
         if (s == null) return@Scaffold
         Column(Modifier.fillMaxSize().padding(pad).imePadding()) {
-            if (restLabel != null) {
-                RestBanner(
-                    exerciseName = restLabel ?: "",
+            val activeTimer = restTimer
+            if (activeTimer != null) {
+                RestTimerBanner(
+                    timer = activeTimer,
                     remainingMs = restRemainingMs,
                     done = restDone,
-                    onAdd30s = {
-                        val base = maxOf(restEndAtMs ?: System.currentTimeMillis(), System.currentTimeMillis())
-                        restDone = false
-                        restEndAtMs = base + 30_000L
-                    },
+                    onMinus30s = { adjustRest(-30) },
+                    onPlus30s = { adjustRest(30) },
+                    onRepeat = { startRest(activeTimer.label, activeTimer.nextSetHint, activeTimer.totalSec) },
                     onStop = { stopRest() },
+                )
+            } else if (!s.finished) {
+                QuickRestStrip(
+                    onStart = { sec -> startRest("Быстрый таймер", "следующий подход", sec) },
                 )
             }
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth(),
                 contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 32.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -260,20 +368,32 @@ fun StrengthSessionScreen(dao: StrengthDao, sessionId: Long, onClose: () -> Unit
                                     scope.launch { dao.updateSession(upd) }
                                 }
                             },
-                            modifier = Modifier.width(96.dp),
+                            modifier = Modifier.width(104.dp),
                             singleLine = true,
-                            placeholder = { Text(previous?.first?.bodyWeightKg?.let { formatKg(it) } ?: "") },
+                            placeholder = {
+                                Text(
+                                    previous?.first?.bodyWeightKg?.let { formatKg(it) } ?: "—",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+                                )
+                            },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                         )
                     }
                 }
                 itemsIndexed(items, key = { _, it -> it.entry.id }) { index, ui ->
+                    val filled = ui.reps.count { it.isNotBlank() }
                     ExerciseCard(
                         ui = ui,
                         last = previous?.second?.get(ui.entry.name),
                         lastSession = previous?.first,
                         onChange = { change(index, it) },
-                        onStartRest = { startRest(ui.entry.name, ui.entry.restSec) },
+                        onStartRest = {
+                            startRest(
+                                label = ui.entry.name,
+                                nextSetHint = nextSetLabel(ui.entry.sets, filled),
+                                restSec = ui.entry.restSec,
+                            )
+                        },
                         onEdit = { exerciseDialog = SessionExerciseDialog.Edit(index, ui) },
                     )
                 }
@@ -289,23 +409,14 @@ fun StrengthSessionScreen(dao: StrengthDao, sessionId: Long, onClose: () -> Unit
                 }
                 item {
                     Button(
-                        onClick = {
-                            scope.launch {
-                                if (!s.finished) {
-                                    val finishNow = System.currentTimeMillis()
-                                    dao.updateSession(
-                                        s.copy(
-                                            finished = true,
-                                            finishedAt = finishNow,
-                                            durationMs = sessionDurationMs(s.startedAt, finishNow),
-                                        )
-                                    )
-                                }
-                                onClose()
-                            }
-                        },
+                        onClick = { finishWorkout() },
                         modifier = Modifier.fillMaxWidth().height(56.dp),
-                    ) { Text(if (s.finished) "Готово" else "Завершить тренировку") }
+                    ) {
+                        Text(
+                            if (s.finished) "Готово" else "Завершить тренировку",
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                 }
             }
         }
@@ -319,6 +430,7 @@ fun StrengthSessionScreen(dao: StrengthDao, sessionId: Long, onClose: () -> Unit
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
+                    stopRest()
                     scope.launch { dao.deleteSession(sessionId); onClose() }
                 }) { Text("Удалить") }
             },
@@ -393,39 +505,134 @@ fun StrengthSessionScreen(dao: StrengthDao, sessionId: Long, onClose: () -> Unit
 }
 
 @Composable
-private fun RestBanner(
-    exerciseName: String,
-    remainingMs: Long,
-    done: Boolean,
-    onAdd30s: () -> Unit,
-    onStop: () -> Unit,
-) {
+private fun QuickRestStrip(onStart: (Int) -> Unit) {
     Surface(
-        color = if (done) Ahead.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 4.dp,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    if (done) "Отдых закончен — пора в подход!" else "Отдых · $exerciseName",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (done) Ahead else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    if (done) "0:00" else formatTime(remainingMs),
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 26.sp,
-                    color = if (done) Ahead else MaterialTheme.colorScheme.primary,
+            Text(
+                "Отдых:",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            QUICK_REST_PRESETS.forEach { sec ->
+                FilterChip(
+                    selected = false,
+                    onClick = { onStart(sec) },
+                    label = { Text(formatRest(sec)) },
                 )
             }
-            TextButton(onClick = onAdd30s) { Text("+30с") }
-            IconButton(onClick = onStop) {
-                Icon(Icons.Default.Close, contentDescription = "Остановить отдых")
+        }
+    }
+}
+
+@Composable
+private fun RestTimerBanner(
+    timer: RestTimerState,
+    remainingMs: Long,
+    done: Boolean,
+    onMinus30s: () -> Unit,
+    onPlus30s: () -> Unit,
+    onRepeat: () -> Unit,
+    onStop: () -> Unit,
+) {
+    val totalMs = (timer.totalSec * 1000L).coerceAtLeast(1L)
+    val progress = if (done) 1f else (1f - remainingMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (done) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        border = BorderStroke(
+            width = 1.5.dp,
+            color = if (done) Ahead else MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+        ),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (done) "ПОРА ИДТИ ДАЛЬШЕ!" else "Отдых · ${timer.label}",
+                        style = if (done) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = if (done) Ahead else MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        if (done) "${timer.label} · ${timer.nextSetHint}" else timer.nextSetHint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (done) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (!done) {
+                    IconButton(onClick = onStop) {
+                        Icon(Icons.Default.Close, contentDescription = "Остановить таймер")
+                    }
+                }
+            }
+
+            if (!done) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        formatTime(remainingMs),
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 38.sp,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OutlinedButton(
+                            onClick = onMinus30s,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) { Text("−30с") }
+                        OutlinedButton(
+                            onClick = onPlus30s,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) { Text("+30с") }
+                    }
+                }
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainer,
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Button(
+                        onClick = onStop,
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Ahead,
+                            contentColor = MaterialTheme.colorScheme.onTertiary,
+                        ),
+                    ) {
+                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Иду делать", fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = onRepeat,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        Text("Ещё ${formatRest(timer.totalSec)}")
+                    }
+                }
             }
         }
     }
@@ -443,15 +650,30 @@ private fun ExerciseCard(
 ) {
     val e = ui.entry
     val lastReps = last?.let { parseReps(it.reps) }.orEmpty()
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val filledCount = ui.reps.count { it.isNotBlank() }
+    val allDone = e.sets > 0 && filledCount >= e.sets
+
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    e.name,
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        e.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        "План ${planLabel(e.targetReps, e.sets)} · сделано $filledCount из ${e.sets}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (allDone) Ahead else MaterialTheme.colorScheme.primary,
+                    )
+                }
                 IconButton(onClick = onEdit) {
                     Icon(
                         Icons.Default.Edit,
@@ -460,51 +682,46 @@ private fun ExerciseCard(
                     )
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (last != null && lastSession != null) {
                     Text(
-                        "План ${planLabel(e.targetReps, e.sets)}",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.primary,
+                        "Прошлый раз (${formatDay(lastSession.startedAt)}):\n${repsSummary(last.reps).ifEmpty { "—" }} · ${formatWeight(last.weightKg)}",
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (e.restSec > 0) {
-                        FilledTonalButton(
-                            onClick = onStartRest,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                        ) {
-                            Text("Отдых ${formatRest(e.restSec)}")
-                        }
-                    } else {
-                        Text(
-                            "Без отдыха",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                } else {
+                    Text(
+                        "Вес",
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 OutlinedTextField(
                     value = ui.weightText,
                     onValueChange = { onChange(ui.copy(weightText = it)) },
-                    modifier = Modifier.width(96.dp),
+                    modifier = Modifier.width(116.dp),
                     singleLine = true,
-                    placeholder = { Text("свой") },
-                    suffix = { Text("кг") },
+                    placeholder = {
+                        Text(
+                            "свой вес",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                        )
+                    },
+                    suffix = if (ui.weightText.isNotBlank()) ({ Text("кг") }) else null,
                     isError = !parseWeight(ui.weightText).first,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                 )
             }
-            if (last != null && lastSession != null) {
-                Text(
-                    "В прошлый раз (${formatDay(lastSession.startedAt)}): ${repsSummary(last.reps).ifEmpty { "—" }} · ${formatWeight(last.weightKg)}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 ui.reps.forEachIndexed { i, text ->
+                    val filled = text.isNotBlank()
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         OutlinedTextField(
                             value = text,
@@ -514,28 +731,58 @@ private fun ExerciseCard(
                             },
                             modifier = Modifier.width(64.dp),
                             singleLine = true,
-                            textStyle = MaterialTheme.typography.titleMedium.copy(textAlign = TextAlign.Center),
+                            textStyle = MaterialTheme.typography.titleMedium.copy(
+                                textAlign = TextAlign.Center,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                unfocusedBorderColor = if (filled) Ahead.copy(alpha = 0.75f) else MaterialTheme.colorScheme.outline,
+                                focusedBorderColor = if (filled) Ahead else MaterialTheme.colorScheme.primary,
+                                unfocusedContainerColor = if (filled) Ahead.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surfaceContainerLow,
+                                focusedContainerColor = if (filled) Ahead.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainerLow,
+                            ),
                             placeholder = {
                                 Text(
                                     lastReps.getOrNull(i)?.toString() ?: e.targetReps?.toString() ?: "",
                                     Modifier.fillMaxWidth(),
                                     textAlign = TextAlign.Center,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.30f),
                                 )
                             },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
                         )
-                        Text("${i + 1}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "${i + 1}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (filled) Ahead else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
                 IconButton(onClick = { onChange(ui.copy(reps = ui.reps + "")) }) {
                     Icon(Icons.Default.Add, contentDescription = "Ещё подход")
                 }
             }
+
+            if (e.restSec > 0) {
+                FilledTonalButton(
+                    onClick = onStartRest,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ),
+                ) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Таймер отдыха · ${formatRest(e.restSec)}", fontWeight = FontWeight.SemiBold)
+                }
+            }
+
             if (planBeaten(e.targetReps, e.sets, ui.reps.map { it.toIntOrNull() })) {
                 Text(
                     "План выполнен, в следующий раз можно добавить вес",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = Ahead,
                 )
             }
         }

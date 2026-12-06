@@ -16,6 +16,7 @@ import com.z1makoff.sport.ui.edit.EditWorkoutScreen
 import com.z1makoff.sport.ui.home.ActivityCalendarCard
 import com.z1makoff.sport.ui.home.HomeScreen
 import com.z1makoff.sport.ui.run.RunScreen
+import com.z1makoff.sport.ui.strength.ActiveSessionBanner
 import com.z1makoff.sport.ui.strength.StrengthDayScreen
 import com.z1makoff.sport.ui.strength.StrengthDaysSection
 import com.z1makoff.sport.ui.strength.StrengthSessionScreen
@@ -43,6 +44,7 @@ fun SportNav(dao: SportDao, strength: StrengthDao) {
                 onCreate = { nav.navigate("edit/0") },
                 header = {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ActiveSessionBanner(strength) { nav.navigate("strength-session/$it") }
                         ActivityCalendarCard(dao, strength)
                         StrengthDaysSection(strength) { nav.navigate("strength/$it") }
                     }

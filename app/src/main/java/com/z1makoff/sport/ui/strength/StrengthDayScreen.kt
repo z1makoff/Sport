@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
@@ -111,7 +112,12 @@ fun StrengthDayScreen(dao: StrengthDao, dayId: Long, onOpenSession: (Long) -> Un
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    )
+                ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (plan.isEmpty()) {
                             Text(
@@ -128,11 +134,11 @@ fun StrengthDayScreen(dao: StrengthDao, dayId: Long, onOpenSession: (Long) -> Un
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { planDialog = PlanDialog.Edit(ex) }
-                                    .padding(vertical = 2.dp),
+                                    .padding(vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(Modifier.weight(1f)) {
-                                    Text(ex.name, style = MaterialTheme.typography.bodyLarge)
+                                    Text(ex.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                                     val w = if (ex.name in lastWeights) lastWeights[ex.name] else ex.weightKg
                                     Text(
                                         "${planLabel(ex.targetReps, ex.sets)} · ${formatWeight(w)} · отдых ${formatRest(ex.restSec)}",
@@ -140,13 +146,11 @@ fun StrengthDayScreen(dao: StrengthDao, dayId: Long, onOpenSession: (Long) -> Un
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                IconButton(onClick = { planDialog = PlanDialog.Edit(ex) }) {
-                                    Icon(
-                                        Icons.Default.Edit,
-                                        contentDescription = "Изменить упражнение",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
+                                Icon(
+                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = "Изменить упражнение",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                )
                             }
                         }
                         OutlinedButton(
@@ -271,7 +275,10 @@ fun StrengthDayScreen(dao: StrengthDao, dayId: Long, onOpenSession: (Long) -> Un
 private fun SessionCard(s: SessionEntity, entries: List<EntryEntity>, onClick: () -> Unit) {
     Card(
         Modifier.fillMaxWidth().clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

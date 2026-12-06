@@ -67,6 +67,13 @@ fun formatDuration(durationMs: Long): String {
 fun sessionDurationMs(startedAt: Long, finishedAt: Long): Long =
     (finishedAt - startedAt).coerceAtLeast(0L)
 
+/** Label for the next set after resting, e.g. "подход 2 из 6" or "подходы выполнены". */
+fun nextSetLabel(plannedSets: Int, filledSets: Int): String = when {
+    plannedSets <= 0 -> "следующий подход"
+    filledSets >= plannedSets -> "все $plannedSets подх. выполнены"
+    else -> "подход ${filledSets + 1} из $plannedSets"
+}
+
 const val DEFAULT_REST_SEC = 120
 
 data class SeedExercise(

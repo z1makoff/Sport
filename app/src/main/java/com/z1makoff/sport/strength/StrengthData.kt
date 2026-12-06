@@ -97,6 +97,7 @@ data class DaySummary(
     val sessions: Int,
     @ColumnInfo(name = "last_at") val lastAt: Long?,
     @ColumnInfo(name = "draft_id") val draftId: Long?,
+    @ColumnInfo(name = "draft_started_at") val draftStartedAt: Long?,
 )
 
 data class FinishedStrengthSummary(
@@ -114,7 +115,8 @@ abstract class StrengthDao {
         SELECT d.id, d.name, d.note,
             (SELECT COUNT(*) FROM sessions s WHERE s.day_id = d.id AND s.finished = 1) AS sessions,
             (SELECT MAX(s.started_at) FROM sessions s WHERE s.day_id = d.id AND s.finished = 1) AS last_at,
-            (SELECT s.id FROM sessions s WHERE s.day_id = d.id AND s.finished = 0 ORDER BY s.started_at DESC LIMIT 1) AS draft_id
+            (SELECT s.id FROM sessions s WHERE s.day_id = d.id AND s.finished = 0 ORDER BY s.started_at DESC LIMIT 1) AS draft_id,
+            (SELECT s.started_at FROM sessions s WHERE s.day_id = d.id AND s.finished = 0 ORDER BY s.started_at DESC LIMIT 1) AS draft_started_at
         FROM days d ORDER BY d.position
         """
     )
