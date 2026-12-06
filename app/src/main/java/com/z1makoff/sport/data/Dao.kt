@@ -39,17 +39,21 @@ abstract class SportDao {
 
     @Insert abstract suspend fun insertWorkout(w: WorkoutEntity): Long
     @Update abstract suspend fun updateWorkout(w: WorkoutEntity)
+    @Query("UPDATE workouts SET name = :name WHERE id = :id") abstract suspend fun renameWorkout(id: Long, name: String)
     @Query("DELETE FROM workouts WHERE id = :id") abstract suspend fun deleteWorkout(id: Long)
 
     @Insert abstract suspend fun insertExercises(e: List<ExerciseEntity>)
     @Query("DELETE FROM exercises WHERE workout_id = :workoutId") abstract suspend fun deleteExercises(workoutId: Long)
 
+    @Query("SELECT started_at FROM attempts") abstract fun attemptDates(): Flow<List<Long>>
     @Insert abstract suspend fun insertAttempt(a: AttemptEntity): Long
     @Update abstract suspend fun updateAttempt(a: AttemptEntity)
     @Delete abstract suspend fun deleteAttempt(a: AttemptEntity)
 
     @Query("SELECT * FROM runs ORDER BY started_at DESC, id DESC")
     abstract fun runs(): Flow<List<RunEntity>>
+
+    @Query("SELECT started_at FROM runs") abstract fun runDates(): Flow<List<Long>>
 
     @Insert abstract suspend fun insertRun(r: RunEntity): Long
     @Update abstract suspend fun updateRun(r: RunEntity)

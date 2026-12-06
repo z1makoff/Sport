@@ -1,6 +1,9 @@
 package com.z1makoff.sport.ui
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -10,6 +13,7 @@ import com.z1makoff.sport.data.SportDao
 import com.z1makoff.sport.strength.StrengthDao
 import com.z1makoff.sport.ui.detail.DetailScreen
 import com.z1makoff.sport.ui.edit.EditWorkoutScreen
+import com.z1makoff.sport.ui.home.ActivityCalendarCard
 import com.z1makoff.sport.ui.home.HomeScreen
 import com.z1makoff.sport.ui.run.RunScreen
 import com.z1makoff.sport.ui.strength.StrengthDayScreen
@@ -37,7 +41,12 @@ fun SportNav(dao: SportDao, strength: StrengthDao) {
                 dao = dao,
                 onOpen = { nav.navigate("detail/$it") },
                 onCreate = { nav.navigate("edit/0") },
-                header = { StrengthDaysSection(strength) { nav.navigate("strength/$it") } },
+                header = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ActivityCalendarCard(dao, strength)
+                        StrengthDaysSection(strength) { nav.navigate("strength/$it") }
+                    }
+                },
                 bottomBar = { MainTabsBar(MainTab.Workouts, selectTab) },
             )
         }

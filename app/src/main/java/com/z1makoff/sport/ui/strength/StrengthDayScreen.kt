@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -61,15 +62,31 @@ fun StrengthDayScreen(dao: StrengthDao, dayId: Long, onOpenSession: (Long) -> Un
     val draftId by draftFlow.collectAsStateWithLifecycle(initialValue = null)
     val scope = rememberCoroutineScope()
     var starting by remember { mutableStateOf(false) }
+    var showRename by remember { mutableStateOf(false) }
     // Weights used last time: the plan shows those, not the original numbers.
     val lastWeights = sessions.firstOrNull()?.let { entries[it.id] }.orEmpty().associate { it.name to it.weightKg }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(day?.name ?: "", fontWeight = FontWeight.Bold) },
+                title = {
+                    Column {
+                        Text(day?.name ?: "", fontWeight = FontWeight.Bold)
+                        val note = day?.note.orEmpty()
+                        if (note.isNotBlank()) {
+                            Text(note, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад") }
+                },
+                actions = {
+                    if (day != null) {
+                        IconButton(onClick = { showRename = true }) {
+                            Icon(Icons.Default.Edit, contentDescription = "Переименовать")
+                        }
+                    }
                 },
             )
         },
@@ -128,6 +145,19 @@ fun StrengthDayScreen(dao: StrengthDao, dayId: Long, onOpenSession: (Long) -> Un
                 SessionCard(s, entries[s.id].orEmpty()) { onOpenSession(s.id) }
             }
         }
+    }
+
+    val currentDay = day
+    if (showRename && currentDay != null) {
+        RenameStrengthDayDialog(
+            initialName = currentDay.name,
+            initialNote = currentDay.note,
+            onDismiss = { showRename = false },
+            onSave = { name, note ->
+                showRename = false
+                scope.launch { dao.updateDay(currentDay.id, name, note) }
+            },
+        )
     }
 }
 

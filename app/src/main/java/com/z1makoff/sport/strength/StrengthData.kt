@@ -136,6 +136,10 @@ abstract class StrengthDao {
     abstract suspend fun previousSession(dayId: Long, before: Long, excludeId: Long): SessionEntity?
 
     @Query("SELECT COUNT(*) FROM days") abstract suspend fun dayCount(): Int
+    @Query("UPDATE days SET name = :name, note = :note WHERE id = :id")
+    abstract suspend fun updateDay(id: Long, name: String, note: String)
+    @Query("SELECT started_at FROM sessions WHERE finished = 1")
+    abstract fun finishedSessionDates(): Flow<List<Long>>
     @Insert abstract suspend fun insertDay(d: StrengthDayEntity): Long
     @Insert abstract suspend fun insertDayExercises(e: List<DayExerciseEntity>)
     @Insert abstract suspend fun insertSession(s: SessionEntity): Long
