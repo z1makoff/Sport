@@ -203,12 +203,15 @@ fun StrengthSessionScreen(dao: StrengthDao, sessionId: Long, onClose: () -> Unit
                 TimerService.stop(context)
                 TimerService.alertRestDone(
                     context = context,
-                    title = "Пора идти дальше!",
+                    title = "Отдых закончен",
                     subtitle = "${timer.label} · ${timer.nextSetHint}",
                 )
                 cues.vibratePattern(REST_DONE_VIBRATION)
                 cues.beep(long = true)
-                cues.say("Отдых закончен, пора дальше")
+                cues.say("Отдых закончен")
+                delay(3000L)
+                restTimer = null
+                restDone = false
                 break
             }
             delay(200L)
@@ -345,7 +348,6 @@ fun StrengthSessionScreen(dao: StrengthDao, sessionId: Long, onClose: () -> Unit
                     done = restDone,
                     onMinus30s = { adjustRest(-30) },
                     onPlus30s = { adjustRest(30) },
-                    onRepeat = { startRest(activeTimer.label, activeTimer.nextSetHint, activeTimer.totalSec) },
                     onStop = { stopRest() },
                 )
             } else if (!s.finished) {
@@ -542,13 +544,15 @@ private fun RestTimerBanner(
     done: Boolean,
     onMinus30s: () -> Unit,
     onPlus30s: () -> Unit,
-    onRepeat: () -> Unit,
     onStop: () -> Unit,
 ) {
     val totalMs = (timer.totalSec * 1000L).coerceAtLeast(1L)
     val progress = if (done) 1f else (1f - remainingMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
     Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .let { if (done) it.clickable(onClick = onStop) else it },
         colors = CardDefaults.cardColors(
             containerColor = if (done) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
             contentColor = MaterialTheme.colorScheme.onSurface,
@@ -565,7 +569,7 @@ private fun RestTimerBanner(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        if (done) "ПОРА ИДТИ ДАЛЬШЕ!" else "Отдых · ${timer.label}",
+                        if (done) "Отдых закончен!" else "Отдых · ${timer.label}",
                         style = if (done) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = if (done) Ahead else MaterialTheme.colorScheme.onSurface,
@@ -613,30 +617,6 @@ private fun RestTimerBanner(
                     color = MaterialTheme.colorScheme.primary,
                     trackColor = MaterialTheme.colorScheme.surfaceContainer,
                 )
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Button(
-                        onClick = onStop,
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Ahead,
-                            contentColor = MaterialTheme.colorScheme.onTertiary,
-                        ),
-                    ) {
-                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Иду делать", fontWeight = FontWeight.Bold)
-                    }
-                    OutlinedButton(
-                        onClick = onRepeat,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    ) {
-                        Text("Ещё ${formatRest(timer.totalSec)}")
-                    }
-                }
             }
         }
     }
