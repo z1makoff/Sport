@@ -2,7 +2,6 @@ package com.z1makoff.sport.ui.home
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -44,6 +43,7 @@ fun HomeScreen(
     dao: SportDao,
     onOpen: (Long) -> Unit,
     onCreate: () -> Unit,
+    header: @Composable () -> Unit = {},
     bottomBar: @Composable () -> Unit = {},
 ) {
     val flow = remember(dao) { dao.summaries() }
@@ -60,22 +60,31 @@ fun HomeScreen(
         },
     ) { pad ->
         val list = items
-        if (list != null && list.isEmpty()) {
-            Box(Modifier.fillMaxSize().padding(pad).padding(32.dp), contentAlignment = Alignment.Center) {
+        LazyColumn(
+            Modifier.fillMaxSize().padding(pad),
+            contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item(key = "header") { header() }
+            item(key = "timed-title") {
                 Text(
-                    "Пока нет тренировок.\nНажми «Тренировка», впиши упражнения, и можно начинать гонку со своим рекордом.",
-                    style = MaterialTheme.typography.bodyLarge,
+                    "На время",
+                    style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp, top = 12.dp),
                 )
             }
-        } else {
-            LazyColumn(
-                Modifier.fillMaxSize().padding(pad),
-                contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                items(list.orEmpty(), key = { it.id }) { WorkoutCard(it) { onOpen(it.id) } }
+            if (list != null && list.isEmpty()) {
+                item(key = "empty") {
+                    Text(
+                        "Пока нет тренировок на время.\nНажми «Тренировка», впиши упражнения, и можно начинать гонку со своим рекордом.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(4.dp),
+                    )
+                }
             }
+            items(list.orEmpty(), key = { it.id }) { WorkoutCard(it) { onOpen(it.id) } }
         }
     }
 }

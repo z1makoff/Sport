@@ -1,0 +1,202 @@
+package com.z1makoff.sport.strength
+
+import android.content.Context
+import androidx.room.ColumnInfo
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.Insert
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.Transaction
+import androidx.room.Update
+import com.z1makoff.sport.core.STRENGTH_SEED
+import com.z1makoff.sport.core.STRENGTH_SEED_HISTORY
+import com.z1makoff.sport.core.formatReps
+import com.z1makoff.sport.core.millis
+import kotlinx.coroutines.flow.Flow
+
+/*
+ * Strength days live in their own database file (strength.db), separate from the
+ * timed workouts in sport.db, so each part can change its schema on its own.
+ */
+
+@Entity(tableName = "days")
+data class StrengthDayEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val note: String,
+    val position: Int,
+)
+
+@Entity(
+    tableName = "day_exercises",
+    foreignKeys = [ForeignKey(entity = StrengthDayEntity::class, parentColumns = ["id"], childColumns = ["day_id"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("day_id")],
+)
+data class DayExerciseEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(name = "day_id") val dayId: Long,
+    val position: Int,
+    val name: String,
+    /** Planned reps per set; null = as many as possible. */
+    @ColumnInfo(name = "target_reps") val targetReps: Int?,
+    val sets: Int,
+    /** null = body weight. */
+    @ColumnInfo(name = "weight_kg") val weightKg: Double?,
+)
+
+@Entity(
+    tableName = "sessions",
+    foreignKeys = [ForeignKey(entity = StrengthDayEntity::class, parentColumns = ["id"], childColumns = ["day_id"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("day_id")],
+)
+data class SessionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(name = "day_id") val dayId: Long,
+    @ColumnInfo(name = "started_at") val startedAt: Long,
+    @ColumnInfo(name = "body_weight_kg") val bodyWeightKg: Double?,
+    /** false while the workout is in progress; it is saved as you type. */
+    val finished: Boolean,
+)
+
+/** One exercise in a session: a copy of the plan plus the reps actually done. */
+@Entity(
+    tableName = "entries",
+    foreignKeys = [ForeignKey(entity = SessionEntity::class, parentColumns = ["id"], childColumns = ["session_id"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("session_id")],
+)
+data class EntryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(name = "session_id") val sessionId: Long,
+    val position: Int,
+    val name: String,
+    @ColumnInfo(name = "target_reps") val targetReps: Int?,
+    val sets: Int,
+    @ColumnInfo(name = "weight_kg") val weightKg: Double?,
+    /** "8,8,8,5"; empty slots for sets not done. */
+    val reps: String,
+)
+
+data class DaySummary(
+    val id: Long,
+    val name: String,
+    val note: String,
+    val sessions: Int,
+    @ColumnInfo(name = "last_at") val lastAt: Long?,
+    @ColumnInfo(name = "draft_id") val draftId: Long?,
+)
+
+@Dao
+abstract class StrengthDao {
+    @Query(
+        """
+        SELECT d.id, d.name, d.note,
+            (SELECT COUNT(*) FROM sessions s WHERE s.day_id = d.id AND s.finished = 1) AS sessions,
+            (SELECT MAX(s.started_at) FROM sessions s WHERE s.day_id = d.id AND s.finished = 1) AS last_at,
+            (SELECT s.id FROM sessions s WHERE s.day_id = d.id AND s.finished = 0 ORDER BY s.started_at DESC LIMIT 1) AS draft_id
+        FROM days d ORDER BY d.position
+        """
+    )
+    abstract fun daySummaries(): Flow<List<DaySummary>>
+
+    @Query("SELECT * FROM days WHERE id = :id") abstract suspend fun dayOnce(id: Long): StrengthDayEntity?
+
+    @Query("SELECT * FROM days WHERE id = :id") abstract fun day(id: Long): Flow<StrengthDayEntity?>
+    @Query("SELECT * FROM day_exercises WHERE day_id = :dayId ORDER BY position")
+    abstract fun dayExercises(dayId: Long): Flow<List<DayExerciseEntity>>
+    @Query("SELECT * FROM day_exercises WHERE day_id = :dayId ORDER BY position")
+    abstract suspend fun dayExercisesOnce(dayId: Long): List<DayExerciseEntity>
+
+    @Query("SELECT * FROM sessions WHERE day_id = :dayId AND finished = 1 ORDER BY started_at DESC")
+    abstract fun finishedSessions(dayId: Long): Flow<List<SessionEntity>>
+    @Query(
+        """
+        SELECT e.* FROM entries e JOIN sessions s ON s.id = e.session_id
+        WHERE s.day_id = :dayId AND s.finished = 1 ORDER BY e.position
+        """
+    )
+    abstract fun finishedEntries(dayId: Long): Flow<List<EntryEntity>>
+
+    @Query("SELECT * FROM sessions WHERE id = :id") abstract suspend fun sessionOnce(id: Long): SessionEntity?
+    @Query("SELECT * FROM entries WHERE session_id = :sessionId ORDER BY position")
+    abstract suspend fun entriesOnce(sessionId: Long): List<EntryEntity>
+
+    /** The finished session of the same day just before this one, for "last time" numbers. */
+    @Query(
+        """
+        SELECT * FROM sessions WHERE day_id = :dayId AND finished = 1 AND id != :excludeId
+        AND started_at <= :before ORDER BY started_at DESC LIMIT 1
+        """
+    )
+    abstract suspend fun previousSession(dayId: Long, before: Long, excludeId: Long): SessionEntity?
+
+    @Query("SELECT COUNT(*) FROM days") abstract suspend fun dayCount(): Int
+    @Insert abstract suspend fun insertDay(d: StrengthDayEntity): Long
+    @Insert abstract suspend fun insertDayExercises(e: List<DayExerciseEntity>)
+    @Insert abstract suspend fun insertSession(s: SessionEntity): Long
+    @Update abstract suspend fun updateSession(s: SessionEntity)
+    @Query("DELETE FROM sessions WHERE id = :id") abstract suspend fun deleteSession(id: Long)
+    @Insert abstract suspend fun insertEntries(e: List<EntryEntity>)
+    @Insert abstract suspend fun insertEntry(e: EntryEntity): Long
+    @Update abstract suspend fun updateEntry(e: EntryEntity)
+
+    /** Starts a workout from the day's plan; weights come from last time if they changed. */
+    @Transaction
+    open suspend fun startSession(dayId: Long, now: Long): Long {
+        val plan = dayExercisesOnce(dayId)
+        val prev = previousSession(dayId, now, 0)?.let { entriesOnce(it.id) }.orEmpty()
+        val id = insertSession(SessionEntity(dayId = dayId, startedAt = now, bodyWeightKg = null, finished = false))
+        insertEntries(plan.map { ex ->
+            val last = prev.firstOrNull { it.name == ex.name }
+            EntryEntity(
+                sessionId = id,
+                position = ex.position,
+                name = ex.name,
+                targetReps = ex.targetReps,
+                sets = ex.sets,
+                weightKg = if (last != null) last.weightKg else ex.weightKg,
+                reps = formatReps(List(ex.sets) { null }),
+            )
+        })
+        return id
+    }
+
+    /** Fills in ILJA's three days and the notebook history on first launch. */
+    @Transaction
+    open suspend fun seedIfEmpty() {
+        if (dayCount() > 0) return
+        val dayIds = STRENGTH_SEED.mapIndexed { i, d ->
+            val dayId = insertDay(StrengthDayEntity(name = d.name, note = d.note, position = i))
+            insertDayExercises(d.exercises.mapIndexed { p, e ->
+                DayExerciseEntity(dayId = dayId, position = p, name = e.name, targetReps = e.targetReps, sets = e.sets, weightKg = e.weightKg)
+            })
+            dayId
+        }
+        for (s in STRENGTH_SEED_HISTORY) {
+            val day = STRENGTH_SEED[s.dayIndex]
+            val sid = insertSession(SessionEntity(dayId = dayIds[s.dayIndex], startedAt = s.millis(), bodyWeightKg = s.bodyWeightKg, finished = true))
+            insertEntries(day.exercises.mapIndexed { p, e ->
+                EntryEntity(sessionId = sid, position = p, name = e.name, targetReps = e.targetReps, sets = e.sets, weightKg = e.weightKg, reps = s.reps[p])
+            })
+        }
+    }
+}
+
+@Database(
+    entities = [StrengthDayEntity::class, DayExerciseEntity::class, SessionEntity::class, EntryEntity::class],
+    version = 1,
+    exportSchema = false,
+)
+abstract class StrengthDatabase : RoomDatabase() {
+    abstract fun dao(): StrengthDao
+
+    companion object {
+        fun create(context: Context): StrengthDatabase =
+            Room.databaseBuilder(context, StrengthDatabase::class.java, "strength.db").build()
+    }
+}
