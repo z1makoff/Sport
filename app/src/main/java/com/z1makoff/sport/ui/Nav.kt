@@ -15,11 +15,22 @@ import com.z1makoff.sport.ui.run.RunScreen
 import com.z1makoff.sport.ui.strength.StrengthDayScreen
 import com.z1makoff.sport.ui.strength.StrengthDaysSection
 import com.z1makoff.sport.ui.strength.StrengthSessionScreen
+import com.z1makoff.sport.ui.running.RunningScreen
 
 @Composable
 fun SportNav(dao: SportDao, strength: StrengthDao) {
     val nav = rememberNavController()
     val idArg = listOf(navArgument("id") { type = NavType.LongType })
+    val selectTab: (MainTab) -> Unit = { tab ->
+        if (tab == MainTab.Workouts) {
+            nav.popBackStack("home", inclusive = false)
+        } else {
+            nav.navigate(tab.route) {
+                popUpTo("home")
+                launchSingleTop = true
+            }
+        }
+    }
     NavHost(nav, startDestination = "home") {
         composable("home") {
             HomeScreen(
@@ -27,6 +38,7 @@ fun SportNav(dao: SportDao, strength: StrengthDao) {
                 onOpen = { nav.navigate("detail/$it") },
                 onCreate = { nav.navigate("edit/0") },
                 header = { StrengthDaysSection(strength) { nav.navigate("strength/$it") } },
+                bottomBar = { MainTabsBar(MainTab.Workouts, selectTab) },
             )
         }
         composable("strength/{id}", idArg) { entry ->
@@ -43,6 +55,9 @@ fun SportNav(dao: SportDao, strength: StrengthDao) {
                 sessionId = entry.arguments!!.getLong("id"),
                 onClose = { nav.popBackStack() },
             )
+        }
+        composable("runs") {
+            RunningScreen(dao = dao, bottomBar = { MainTabsBar(MainTab.Runs, selectTab) })
         }
         composable("edit/{id}", idArg) { entry ->
             val id = entry.arguments!!.getLong("id")
