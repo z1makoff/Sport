@@ -60,5 +60,16 @@ class StrengthTest {
         assertEquals("подход 1 из 6", nextSetLabel(6, 0))
         assertEquals("подход 2 из 6", nextSetLabel(6, 1))
         assertEquals("все 6 подх. выполнены", nextSetLabel(6, 6))
+
+        assertEquals(8, defaultRepsForSet(0, listOf(8, 8, 8, 5), 6))
+        assertEquals(5, defaultRepsForSet(3, listOf(8, 8, 8, 5), 6))
+        assertEquals(5, defaultRepsForSet(4, listOf(8, 8, 8, 5), 6)) // extra set uses last done
+        assertEquals(6, defaultRepsForSet(0, emptyList(), 6)) // no history uses target
+        assertEquals(10, defaultRepsForSet(0, emptyList(), null)) // no history and "макс"
+
+        assertEquals(9, stepReps(null, 8, +1))
+        assertEquals(7, stepReps(null, 8, -1))
+        assertEquals(0, stepReps(0, 8, -1))
+        assertEquals(11, stepReps(10, 8, +1))
     }
 }

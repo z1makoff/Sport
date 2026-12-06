@@ -12,15 +12,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -52,43 +51,32 @@ fun HomeScreen(
     Scaffold(
         topBar = { TopAppBar(title = { Text("Мои тренировки", fontWeight = FontWeight.Bold) }) },
         bottomBar = bottomBar,
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = onCreate,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                text = { Text("На время", fontWeight = FontWeight.SemiBold) },
-            )
-        },
     ) { pad ->
-        val list = items
+        val list = items.orEmpty()
         LazyColumn(
             Modifier.fillMaxSize().padding(pad),
-            contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp),
+            contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item(key = "header") { header() }
-            item(key = "timed-title") {
-                Text(
-                    "На время",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 4.dp, top = 12.dp),
-                )
-            }
-            if (list != null && list.isEmpty()) {
-                item(key = "empty") {
-                    Text(
-                        "Пока нет тренировок на время.\nНажми «Тренировка», впиши упражнения, и можно начинать гонку со своим рекордом.",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(4.dp),
-                    )
+            if (list.isNotEmpty()) {
+                item(key = "timed-title") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "На время",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = onCreate) { Text("+ Добавить") }
+                    }
                 }
-            }
-            items(list.orEmpty(), key = { it.id }) { w ->
-                WorkoutCard(w = w, onClick = { onOpen(w.id) })
+                items(list, key = { it.id }) { w ->
+                    WorkoutCard(w = w, onClick = { onOpen(w.id) })
+                }
             }
         }
     }

@@ -162,6 +162,52 @@ fun monthTimeBreakdown(
     return summarizeTime(monthRecords)
 }
 
+/** Monday..Sunday row containing [anchorDate]. */
+fun buildWeekRow(
+    anchorDate: LocalDate,
+    today: LocalDate,
+    activeDates: Set<LocalDate>,
+): List<CalendarDayCell> {
+    val monday = anchorDate.minusDays((anchorDate.dayOfWeek.value - 1).toLong())
+    return (0L..6L).map { offset ->
+        val date = monday.plusDays(offset)
+        CalendarDayCell(
+            date = date,
+            status = dayStatus(date, today, activeDates),
+            isToday = date == today,
+        )
+    }
+}
+
+fun weekSummary(
+    anchorDate: LocalDate,
+    today: LocalDate,
+    activeDates: Set<LocalDate>,
+): MonthActivitySummary {
+    var done = 0
+    var missed = 0
+    for (cell in buildWeekRow(anchorDate, today, activeDates)) {
+        when (cell.status) {
+            ActivityDayStatus.DONE -> done++
+            ActivityDayStatus.MISSED -> missed++
+            ActivityDayStatus.TODAY_PENDING, ActivityDayStatus.FUTURE -> Unit
+        }
+    }
+    return MonthActivitySummary(doneCount = done, missedCount = missed)
+}
+
+fun weekTimeBreakdown(
+    anchorDate: LocalDate,
+    byDate: Map<LocalDate, List<ActivityRecord>>,
+): TimeBreakdown {
+    val monday = anchorDate.minusDays((anchorDate.dayOfWeek.value - 1).toLong())
+    val weekRecords = ArrayList<ActivityRecord>()
+    for (offset in 0L..6L) {
+        byDate[monday.plusDays(offset)]?.let { weekRecords.addAll(it) }
+    }
+    return summarizeTime(weekRecords)
+}
+
 /** Formats non-zero parts of a breakdown, e.g. "силовые 1 ч · бег 15 мин". */
 fun formatTimeBreakdownParts(breakdown: TimeBreakdown): String {
     val parts = ArrayList<String>(3)

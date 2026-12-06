@@ -5,10 +5,12 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -45,7 +47,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -65,6 +66,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
@@ -75,6 +77,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.z1makoff.sport.audio.Cues
+import com.z1makoff.sport.core.defaultRepsForSet
 import com.z1makoff.sport.core.formatDuration
 import com.z1makoff.sport.core.formatKg
 import com.z1makoff.sport.core.formatReps
@@ -88,6 +91,7 @@ import com.z1makoff.sport.core.planBeaten
 import com.z1makoff.sport.core.planLabel
 import com.z1makoff.sport.core.repsSummary
 import com.z1makoff.sport.core.sessionDurationMs
+import com.z1makoff.sport.core.stepReps
 import com.z1makoff.sport.service.TimerService
 import com.z1makoff.sport.strength.EntryEntity
 import com.z1makoff.sport.strength.SessionEntity
@@ -638,7 +642,6 @@ private fun RestTimerBanner(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ExerciseCard(
     ui: EntryUi,
@@ -652,6 +655,11 @@ private fun ExerciseCard(
     val lastReps = last?.let { parseReps(it.reps) }.orEmpty()
     val filledCount = ui.reps.count { it.isNotBlank() }
     val allDone = e.sets > 0 && filledCount >= e.sets
+    var manualSetIndex by remember { mutableStateOf<Int?>(null) }
+
+    fun updateSet(index: Int, value: String) {
+        onChange(ui.copy(reps = ui.reps.toMutableList().also { it[index] = value }))
+    }
 
     Card(
         colors = CardDefaults.cardColors(
@@ -716,50 +724,37 @@ private fun ExerciseCard(
                 )
             }
 
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ui.reps.forEachIndexed { i, text ->
-                    val filled = text.isNotBlank()
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        OutlinedTextField(
-                            value = text,
-                            onValueChange = { t ->
-                                val digits = t.filter { it.isDigit() }.take(3)
-                                onChange(ui.copy(reps = ui.reps.toMutableList().also { it[i] = digits }))
-                            },
-                            modifier = Modifier.width(64.dp),
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.titleMedium.copy(
-                                textAlign = TextAlign.Center,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                unfocusedBorderColor = if (filled) Ahead.copy(alpha = 0.75f) else MaterialTheme.colorScheme.outline,
-                                focusedBorderColor = if (filled) Ahead else MaterialTheme.colorScheme.primary,
-                                unfocusedContainerColor = if (filled) Ahead.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surfaceContainerLow,
-                                focusedContainerColor = if (filled) Ahead.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainerLow,
-                            ),
-                            placeholder = {
-                                Text(
-                                    lastReps.getOrNull(i)?.toString() ?: e.targetReps?.toString() ?: "",
-                                    Modifier.fillMaxWidth(),
-                                    textAlign = TextAlign.Center,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.30f),
-                                )
-                            },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
-                        )
-                        Text(
-                            "${i + 1}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (filled) Ahead else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    val logged = text.trim().toIntOrNull()
+                    val defaultVal = defaultRepsForSet(i, lastReps, e.targetReps)
+                    SetStepperRow(
+                        setNumber = i + 1,
+                        loggedReps = logged,
+                        defaultReps = defaultVal,
+                        onMinus = {
+                            val next = stepReps(logged, defaultVal, -1)
+                            updateSet(i, next.toString())
+                        },
+                        onPlus = {
+                            val next = stepReps(logged, defaultVal, +1)
+                            updateSet(i, next.toString())
+                        },
+                        onToggleDone = {
+                            if (logged != null) updateSet(i, "") else updateSet(i, defaultVal.toString())
+                        },
+                        onManualEdit = { manualSetIndex = i },
+                    )
                 }
-                IconButton(onClick = { onChange(ui.copy(reps = ui.reps + "")) }) {
-                    Icon(Icons.Default.Add, contentDescription = "Ещё подход")
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(
+                        onClick = { onChange(ui.copy(reps = ui.reps + "")) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Ещё подход")
+                    }
                 }
             }
 
@@ -787,4 +782,147 @@ private fun ExerciseCard(
             }
         }
     }
+
+    manualSetIndex?.let { idx ->
+        val defaultVal = defaultRepsForSet(idx, lastReps, e.targetReps)
+        val initialText = ui.reps.getOrNull(idx)?.takeIf { it.isNotBlank() } ?: defaultVal.toString()
+        ManualRepsDialog(
+            setNumber = idx + 1,
+            initial = initialText,
+            onDismiss = { manualSetIndex = null },
+            onSave = { value ->
+                manualSetIndex = null
+                updateSet(idx, value)
+            },
+        )
+    }
+}
+
+@Composable
+private fun SetStepperRow(
+    setNumber: Int,
+    loggedReps: Int?,
+    defaultReps: Int,
+    onMinus: () -> Unit,
+    onPlus: () -> Unit,
+    onToggleDone: () -> Unit,
+    onManualEdit: () -> Unit,
+) {
+    val done = loggedReps != null
+    val displayed = loggedReps ?: defaultReps
+    val rowShape = RoundedCornerShape(10.dp)
+    val rowBg = if (done) Ahead.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceContainerLow
+    val rowBorder = if (done) Ahead.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(rowShape)
+            .background(rowBg)
+            .border(1.dp, rowBorder, rowShape)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            "Подход $setNumber",
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (done) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (done) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        StepperButton("−", onClick = onMinus)
+
+        Box(
+            modifier = Modifier
+                .width(52.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClick = onManualEdit)
+                .padding(vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = displayed.toString(),
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                fontSize = 20.sp,
+                color = if (done) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                textAlign = TextAlign.Center,
+            )
+        }
+
+        StepperButton("+", onClick = onPlus)
+
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (done) Ahead else MaterialTheme.colorScheme.surfaceContainerHigh)
+                .border(
+                    width = 1.dp,
+                    color = if (done) Ahead else MaterialTheme.colorScheme.outline,
+                    shape = RoundedCornerShape(10.dp),
+                )
+                .clickable(onClick = onToggleDone),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Default.Check,
+                contentDescription = if (done) "Снять отметку" else "Записать подход",
+                tint = if (done) Color(0xFF042111) else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun StepperButton(symbol: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(38.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = symbol,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@Composable
+private fun ManualRepsDialog(
+    setNumber: Int,
+    initial: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    var text by remember(initial) { mutableStateOf(initial) }
+    val valid = text.toIntOrNull()?.let { it in 0..999 } == true
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Подход $setNumber") },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it.filter(Char::isDigit).take(3) },
+                label = { Text("Сколько повторов") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(text) }, enabled = valid) { Text("Сохранить") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Отмена") }
+        },
+    )
 }

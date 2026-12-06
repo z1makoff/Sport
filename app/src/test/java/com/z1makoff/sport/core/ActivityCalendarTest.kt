@@ -114,5 +114,20 @@ class ActivityCalendarTest {
         assertEquals(3_600_000L, decMonth.strengthMs)
         assertEquals(900_000L, decMonth.runMs)
         assertEquals(600_000L, decMonth.timedMs)
+
+        // Week of Sunday 2026-12-06 is Monday 2026-11-30 .. Sunday 2026-12-06
+        val weekRow = buildWeekRow(LocalDate.of(2026, 12, 6), LocalDate.of(2026, 12, 6), byDate.keys)
+        assertEquals(7, weekRow.size)
+        assertEquals(LocalDate.of(2026, 11, 30), weekRow.first().date)
+        assertEquals(LocalDate.of(2026, 12, 6), weekRow.last().date)
+        assertEquals(ActivityDayStatus.DONE, weekRow.first().status)
+        assertEquals(ActivityDayStatus.MISSED, weekRow[1].status) // Dec 1
+
+        val wkSummary = weekSummary(LocalDate.of(2026, 12, 6), LocalDate.of(2026, 12, 6), byDate.keys)
+        assertEquals(MonthActivitySummary(doneCount = 4, missedCount = 3), wkSummary)
+
+        val wkTime = weekTimeBreakdown(LocalDate.of(2026, 12, 6), byDate)
+        // Includes Nov 30 (1.5M) + Dec 4 (0.6M) + Dec 6 (4.5M) = 6.6M
+        assertEquals(6_600_000L, wkTime.totalMs)
     }
 }

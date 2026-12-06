@@ -5,17 +5,21 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -25,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,8 +42,10 @@ import com.z1makoff.sport.core.formatTime
 import com.z1makoff.sport.core.sessionDurationMs
 import com.z1makoff.sport.strength.DaySummary
 import com.z1makoff.sport.strength.StrengthDao
+import com.z1makoff.sport.strength.StrengthDayEntity
 import com.z1makoff.sport.ui.formatDay
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Prominent banner at the very top of Home when a strength workout is currently in progress. */
 @Composable
@@ -100,10 +107,12 @@ fun StrengthDaysSection(dao: StrengthDao, onOpenDay: (Long) -> Unit) {
     LaunchedEffect(dao) { dao.seedIfEmpty() }
     val flow = remember(dao) { dao.daySummaries() }
     val days by flow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val scope = rememberCoroutineScope()
+    var showCreate by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
-            "Силовые дни",
+            "Тренировки",
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 4.dp, top = 4.dp),
@@ -111,6 +120,31 @@ fun StrengthDaysSection(dao: StrengthDao, onOpenDay: (Long) -> Unit) {
         days.forEach { d ->
             DayCard(d = d, onClick = { onOpenDay(d.id) })
         }
+        OutlinedButton(
+            onClick = { showCreate = true },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(Icons.Default.Add, contentDescription = null)
+            Spacer(Modifier.width(6.dp))
+            Text("Добавить тренировку")
+        }
+    }
+
+    if (showCreate) {
+        RenameStrengthDayDialog(
+            title = "Новая тренировка",
+            initialName = "",
+            initialNote = "",
+            onDismiss = { showCreate = false },
+            onSave = { name, note ->
+                showCreate = false
+                scope.launch {
+                    val pos = dao.maxDayPosition() + 1
+                    val newId = dao.insertDay(StrengthDayEntity(name = name, note = note, position = pos))
+                    onOpenDay(newId)
+                }
+            },
+        )
     }
 }
 
@@ -165,13 +199,14 @@ fun RenameStrengthDayDialog(
     initialNote: String,
     onDismiss: () -> Unit,
     onSave: (name: String, note: String) -> Unit,
+    title: String = "Переименовать тренировку",
 ) {
     var name by remember(initialName) { mutableStateOf(initialName) }
     var note by remember(initialNote) { mutableStateOf(initialNote) }
     val trimmedName = name.trim()
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Переименовать тренировку") },
+        title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(

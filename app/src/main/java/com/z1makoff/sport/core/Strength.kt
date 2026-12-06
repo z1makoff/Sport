@@ -74,6 +74,20 @@ fun nextSetLabel(plannedSets: Int, filledSets: Int): String = when {
     else -> "подход ${filledSets + 1} из $plannedSets"
 }
 
+/**
+ * Default reps pre-filled for a set from the previous workout, falling back to
+ * the last recorded set, planned target reps, or 10 for open-ended ("макс") exercises.
+ */
+fun defaultRepsForSet(setIndex: Int, lastReps: List<Int?>, targetReps: Int?): Int =
+    lastReps.getOrNull(setIndex)
+        ?: lastReps.filterNotNull().lastOrNull()
+        ?: targetReps
+        ?: 10
+
+/** Adjusts reps by [delta] (+1 / -1), starting from [defaultValue] when the set was not yet logged. */
+fun stepReps(current: Int?, defaultValue: Int, delta: Int): Int =
+    ((current ?: defaultValue) + delta).coerceIn(0, 999)
+
 const val DEFAULT_REST_SEC = 120
 
 data class SeedExercise(

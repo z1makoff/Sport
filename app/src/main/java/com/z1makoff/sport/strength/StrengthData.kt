@@ -154,8 +154,10 @@ abstract class StrengthDao {
     abstract suspend fun previousSession(dayId: Long, before: Long, excludeId: Long): SessionEntity?
 
     @Query("SELECT COUNT(*) FROM days") abstract suspend fun dayCount(): Int
+    @Query("SELECT COALESCE(MAX(position), -1) FROM days") abstract suspend fun maxDayPosition(): Int
     @Query("UPDATE days SET name = :name, note = :note WHERE id = :id")
     abstract suspend fun updateDay(id: Long, name: String, note: String)
+    @Query("DELETE FROM days WHERE id = :id") abstract suspend fun deleteDay(id: Long)
     @Query("SELECT started_at FROM sessions WHERE finished = 1")
     abstract fun finishedSessionDates(): Flow<List<Long>>
     @Query(

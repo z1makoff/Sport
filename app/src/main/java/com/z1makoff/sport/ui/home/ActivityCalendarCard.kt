@@ -5,18 +5,22 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -24,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +47,7 @@ import com.z1makoff.sport.core.ActivityKind
 import com.z1makoff.sport.core.ActivityRecord
 import com.z1makoff.sport.core.CalendarDayCell
 import com.z1makoff.sport.core.buildMonthGrid
+import com.z1makoff.sport.core.buildWeekRow
 import com.z1makoff.sport.core.formatDuration
 import com.z1makoff.sport.core.formatKm
 import com.z1makoff.sport.core.formatMonthTitle
@@ -50,6 +56,8 @@ import com.z1makoff.sport.core.groupActivitiesByDate
 import com.z1makoff.sport.core.monthSummary
 import com.z1makoff.sport.core.monthTimeBreakdown
 import com.z1makoff.sport.core.summarizeTime
+import com.z1makoff.sport.core.weekSummary
+import com.z1makoff.sport.core.weekTimeBreakdown
 import com.z1makoff.sport.data.SportDao
 import com.z1makoff.sport.strength.StrengthDao
 import com.z1makoff.sport.ui.theme.Ahead
@@ -70,9 +78,10 @@ private fun formatShortDate(date: LocalDate, today: LocalDate): String = when (d
 }
 
 /**
- * Monthly activity calendar on the home screen:
- * - green check for active days, red cross for missed ones;
- * - combined time statistics (strength + runs + timed workouts) per day and per month.
+ * Activity calendar on the home screen:
+ * - defaults to a compact 7-day current-week strip so workouts stay above the fold;
+ * - expands into a full navigable month grid with one tap;
+ * - shows green check / red cross and combined time statistics (strength + runs + timed).
  */
 @Composable
 fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao) {
@@ -86,6 +95,7 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao) {
 
     val today = LocalDate.now()
     val currentMonth = YearMonth.from(today)
+    var expanded by remember { mutableStateOf(false) }
     var displayedMonth by remember { mutableStateOf(currentMonth) }
     var selectedDate by remember { mutableStateOf<LocalDate?>(today) }
 
@@ -104,14 +114,17 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao) {
         groupActivitiesByDate(records)
     }
     val activeDates = byDate.keys
-    val weeks = remember(displayedMonth, today, activeDates) {
-        buildMonthGrid(displayedMonth, today, activeDates)
+
+    val weekCells = remember(today, activeDates) { buildWeekRow(today, today, activeDates) }
+    val weeks = remember(displayedMonth, today, activeDates) { buildMonthGrid(displayedMonth, today, activeDates) }
+
+    val periodSummary = remember(expanded, displayedMonth, today, activeDates) {
+        if (expanded) monthSummary(displayedMonth, today, activeDates)
+        else weekSummary(today, today, activeDates)
     }
-    val summary = remember(displayedMonth, today, activeDates) {
-        monthSummary(displayedMonth, today, activeDates)
-    }
-    val monthTime = remember(displayedMonth, byDate) {
-        monthTimeBreakdown(displayedMonth, byDate)
+    val periodTime = remember(expanded, displayedMonth, today, byDate) {
+        if (expanded) monthTimeBreakdown(displayedMonth, byDate)
+        else weekTimeBreakdown(today, byDate)
     }
 
     Card(
@@ -123,63 +136,71 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao) {
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = {
-                    displayedMonth = displayedMonth.minusMonths(1)
-                    selectedDate = null
-                }) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Предыдущий месяц")
-                }
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(enabled = displayedMonth != currentMonth) {
-                            displayedMonth = currentMonth
-                            selectedDate = today
-                        }
-                        .padding(vertical = 2.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+            if (!expanded) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        formatMonthTitle(displayedMonth),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Эта неделя",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        SummaryStatsRow(periodSummary.doneCount, periodSummary.missedCount, periodTime.totalMs)
+                    }
+                    TextButton(
+                        onClick = {
+                            displayedMonth = currentMonth
+                            expanded = true
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Icon(Icons.Default.Check, contentDescription = null, tint = Ahead, modifier = Modifier.size(14.dp))
-                            Text("${summary.doneCount}", style = MaterialTheme.typography.labelMedium, color = Ahead)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = null, tint = Behind, modifier = Modifier.size(14.dp))
-                            Text("${summary.missedCount}", style = MaterialTheme.typography.labelMedium, color = Behind)
-                        }
-                        if (monthTime.totalMs > 0L) {
-                            Text(
-                                "· ${formatDuration(monthTime.totalMs)}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        Text("Месяц")
+                        Spacer(Modifier.width(2.dp))
+                        Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Развернуть месяц", modifier = Modifier.size(18.dp))
                     }
                 }
-                IconButton(
-                    onClick = {
-                        displayedMonth = displayedMonth.plusMonths(1)
-                        selectedDate = if (displayedMonth == currentMonth) today else null
-                    },
-                    enabled = displayedMonth < currentMonth,
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Следующий месяц")
+                    IconButton(onClick = {
+                        displayedMonth = displayedMonth.minusMonths(1)
+                        selectedDate = null
+                    }) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Предыдущий месяц")
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(enabled = displayedMonth != currentMonth) {
+                                displayedMonth = currentMonth
+                                selectedDate = today
+                            }
+                            .padding(vertical = 2.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            formatMonthTitle(displayedMonth),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        SummaryStatsRow(periodSummary.doneCount, periodSummary.missedCount, periodTime.totalMs)
+                    }
+                    IconButton(
+                        onClick = {
+                            displayedMonth = displayedMonth.plusMonths(1)
+                            selectedDate = if (displayedMonth == currentMonth) today else null
+                        },
+                        enabled = displayedMonth < currentMonth,
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Следующий месяц")
+                    }
                 }
             }
 
@@ -195,23 +216,41 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao) {
                 }
             }
 
-            weeks.forEach { week ->
+            if (!expanded) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    week.forEach { cell ->
-                        if (cell == null) {
-                            Spacer(Modifier.weight(1f))
-                        } else {
-                            CalendarCellView(
-                                cell = cell,
-                                selected = selectedDate == cell.date,
-                                onClick = {
-                                    selectedDate = if (selectedDate == cell.date) null else cell.date
-                                },
-                                modifier = Modifier.weight(1f),
-                            )
+                    weekCells.forEach { cell ->
+                        CalendarCellView(
+                            cell = cell,
+                            selected = selectedDate == cell.date,
+                            onClick = {
+                                selectedDate = if (selectedDate == cell.date) null else cell.date
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            } else {
+                weeks.forEach { week ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        week.forEach { cell ->
+                            if (cell == null) {
+                                Spacer(Modifier.weight(1f))
+                            } else {
+                                CalendarCellView(
+                                    cell = cell,
+                                    selected = selectedDate == cell.date,
+                                    onClick = {
+                                        selectedDate = if (selectedDate == cell.date) null else cell.date
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                         }
                     }
                 }
@@ -220,12 +259,12 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao) {
             val day = selectedDate
             val dayRecords = if (day != null) byDate[day].orEmpty() else emptyList()
             val showDayDetails = day != null && (dayRecords.isNotEmpty() || day != today)
-            val showMonthBreakdown = monthTime.totalMs > 0L
+            val showPeriodBreakdown = periodTime.totalMs > 0L
 
-            if (showDayDetails || showMonthBreakdown) {
+            if (showDayDetails || showPeriodBreakdown) {
                 HorizontalDivider(
                     color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
-                    modifier = Modifier.padding(top = 4.dp),
+                    modifier = Modifier.padding(top = 2.dp),
                 )
             }
 
@@ -286,18 +325,62 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao) {
                 }
             }
 
-            if (showMonthBreakdown) {
-                val parts = formatTimeBreakdownParts(monthTime)
+            if (showPeriodBreakdown) {
+                val parts = formatTimeBreakdownParts(periodTime)
+                val prefix = if (expanded) "За месяц" else "За неделю"
                 Text(
                     buildString {
-                        append("За месяц: ")
-                        append(formatDuration(monthTime.totalMs))
+                        append("$prefix: ")
+                        append(formatDuration(periodTime.totalMs))
                         if (parts.isNotEmpty()) append(" ($parts)")
                     },
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+
+            if (expanded) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    TextButton(
+                        onClick = {
+                            expanded = false
+                            selectedDate = today
+                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+                    ) {
+                        Text("Свернуть до недели")
+                        Spacer(Modifier.width(2.dp))
+                        Icon(Icons.Default.KeyboardArrowUp, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SummaryStatsRow(doneCount: Int, missedCount: Int, totalMs: Long) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Icon(Icons.Default.Check, contentDescription = null, tint = Ahead, modifier = Modifier.size(14.dp))
+            Text("$doneCount", style = MaterialTheme.typography.labelMedium, color = Ahead)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Icon(Icons.Default.Close, contentDescription = null, tint = Behind, modifier = Modifier.size(14.dp))
+            Text("$missedCount", style = MaterialTheme.typography.labelMedium, color = Behind)
+        }
+        if (totalMs > 0L) {
+            Text(
+                "· ${formatDuration(totalMs)}",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
