@@ -48,6 +48,13 @@ abstract class SportDao {
     @Update abstract suspend fun updateAttempt(a: AttemptEntity)
     @Delete abstract suspend fun deleteAttempt(a: AttemptEntity)
 
+    @Query("SELECT * FROM runs ORDER BY started_at DESC, id DESC")
+    abstract fun runs(): Flow<List<RunEntity>>
+
+    @Insert abstract suspend fun insertRun(r: RunEntity): Long
+    @Update abstract suspend fun updateRun(r: RunEntity)
+    @Delete abstract suspend fun deleteRun(r: RunEntity)
+
     @Transaction
     open suspend fun saveWorkout(w: WorkoutEntity, exercises: List<ExerciseEntity>): Long {
         val id = if (w.id == 0L) insertWorkout(w) else { updateWorkout(w); w.id }
