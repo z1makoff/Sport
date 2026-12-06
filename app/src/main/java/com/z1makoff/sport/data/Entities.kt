@@ -60,3 +60,12 @@ data class WorkoutSummary(
     val attempts: Int,
     @ColumnInfo(name = "last_at") val lastAt: Long?,
 )
+
+@Entity(tableName = "runs", indices = [Index("started_at")])
+data class RunEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(name = "started_at") val startedAt: Long,
+    @ColumnInfo(name = "duration_ms") val durationMs: Long,
+    @ColumnInfo(name = "distance_m") val distanceM: Int,
+    val note: String = "",
+)

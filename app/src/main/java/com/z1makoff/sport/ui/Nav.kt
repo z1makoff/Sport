@@ -11,18 +11,33 @@ import com.z1makoff.sport.ui.detail.DetailScreen
 import com.z1makoff.sport.ui.edit.EditWorkoutScreen
 import com.z1makoff.sport.ui.home.HomeScreen
 import com.z1makoff.sport.ui.run.RunScreen
+import com.z1makoff.sport.ui.running.RunningScreen
 
 @Composable
 fun SportNav(dao: SportDao) {
     val nav = rememberNavController()
     val idArg = listOf(navArgument("id") { type = NavType.LongType })
+    val selectTab: (MainTab) -> Unit = { tab ->
+        if (tab == MainTab.Workouts) {
+            nav.popBackStack("home", inclusive = false)
+        } else {
+            nav.navigate(tab.route) {
+                popUpTo("home")
+                launchSingleTop = true
+            }
+        }
+    }
     NavHost(nav, startDestination = "home") {
         composable("home") {
             HomeScreen(
                 dao = dao,
                 onOpen = { nav.navigate("detail/$it") },
                 onCreate = { nav.navigate("edit/0") },
+                bottomBar = { MainTabsBar(MainTab.Workouts, selectTab) },
             )
+        }
+        composable("runs") {
+            RunningScreen(dao = dao, bottomBar = { MainTabsBar(MainTab.Runs, selectTab) })
         }
         composable("edit/{id}", idArg) { entry ->
             val id = entry.arguments!!.getLong("id")

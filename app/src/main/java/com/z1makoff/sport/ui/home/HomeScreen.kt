@@ -40,11 +40,17 @@ import com.z1makoff.sport.ui.formatDay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(dao: SportDao, onOpen: (Long) -> Unit, onCreate: () -> Unit) {
+fun HomeScreen(
+    dao: SportDao,
+    onOpen: (Long) -> Unit,
+    onCreate: () -> Unit,
+    bottomBar: @Composable () -> Unit = {},
+) {
     val flow = remember(dao) { dao.summaries() }
     val items by flow.collectAsStateWithLifecycle(initialValue = null)
     Scaffold(
         topBar = { TopAppBar(title = { Text("Мои тренировки", fontWeight = FontWeight.Bold) }) },
+        bottomBar = bottomBar,
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = onCreate,
