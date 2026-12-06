@@ -102,3 +102,71 @@ private val MONTH_NAMES_RU = arrayOf(
 
 fun formatMonthTitle(month: YearMonth): String =
     "${MONTH_NAMES_RU[month.monthValue - 1]} ${month.year}"
+
+enum class ActivityKind {
+    STRENGTH,
+    RUN,
+    TIMED,
+}
+
+data class ActivityRecord(
+    val kind: ActivityKind,
+    val title: String,
+    val startedAt: Long,
+    val durationMs: Long?,
+)
+
+data class TimeBreakdown(
+    val strengthMs: Long = 0L,
+    val runMs: Long = 0L,
+    val timedMs: Long = 0L,
+) {
+    val totalMs: Long get() = strengthMs + runMs + timedMs
+}
+
+fun groupActivitiesByDate(
+    records: Iterable<ActivityRecord>,
+    zone: ZoneId = ZoneId.systemDefault(),
+): Map<LocalDate, List<ActivityRecord>> {
+    val result = LinkedHashMap<LocalDate, MutableList<ActivityRecord>>()
+    for (r in records) {
+        val date = Instant.ofEpochMilli(r.startedAt).atZone(zone).toLocalDate()
+        result.getOrPut(date) { ArrayList() }.add(r)
+    }
+    return result
+}
+
+fun summarizeTime(records: Iterable<ActivityRecord>): TimeBreakdown {
+    var strength = 0L
+    var run = 0L
+    var timed = 0L
+    for (r in records) {
+        val d = (r.durationMs ?: 0L).coerceAtLeast(0L)
+        when (r.kind) {
+            ActivityKind.STRENGTH -> strength += d
+            ActivityKind.RUN -> run += d
+            ActivityKind.TIMED -> timed += d
+        }
+    }
+    return TimeBreakdown(strengthMs = strength, runMs = run, timedMs = timed)
+}
+
+fun monthTimeBreakdown(
+    month: YearMonth,
+    byDate: Map<LocalDate, List<ActivityRecord>>,
+): TimeBreakdown {
+    val monthRecords = ArrayList<ActivityRecord>()
+    for ((date, list) in byDate) {
+        if (YearMonth.from(date) == month) monthRecords.addAll(list)
+    }
+    return summarizeTime(monthRecords)
+}
+
+/** Formats non-zero parts of a breakdown, e.g. "силовые 1 ч · бег 15 мин". */
+fun formatTimeBreakdownParts(breakdown: TimeBreakdown): String {
+    val parts = ArrayList<String>(3)
+    if (breakdown.strengthMs > 0L) parts.add("силовые ${formatDuration(breakdown.strengthMs)}")
+    if (breakdown.runMs > 0L) parts.add("бег ${formatDuration(breakdown.runMs)}")
+    if (breakdown.timedMs > 0L) parts.add("на время ${formatDuration(breakdown.timedMs)}")
+    return parts.joinToString(" · ")
+}

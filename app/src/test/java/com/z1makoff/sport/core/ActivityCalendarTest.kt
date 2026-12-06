@@ -81,4 +81,38 @@ class ActivityCalendarTest {
         assertEquals("Декабрь 2026", formatMonthTitle(YearMonth.of(2026, 12)))
         assertEquals("Январь 2027", formatMonthTitle(YearMonth.of(2027, 1)))
     }
+
+    @Test fun sumsStrengthAndRunTimeForDayAndMonth() {
+        val records = listOf(
+            // Dec 6: 1 hour strength + 15 min run = 1 h 15 min total
+            ActivityRecord(ActivityKind.STRENGTH, "Push A", millis(2026, 12, 6, 17), 3_600_000L),
+            ActivityRecord(ActivityKind.RUN, "Бег · 2.50 км", millis(2026, 12, 6, 18), 900_000L),
+            // Dec 4: 10 min timed workout
+            ActivityRecord(ActivityKind.TIMED, "Разминка", millis(2026, 12, 4, 9), 600_000L),
+            // Nov 30: another month, must not enter Dec summary
+            ActivityRecord(ActivityKind.RUN, "Бег · 5.00 км", millis(2026, 11, 30, 10), 1_500_000L),
+            // Old notebook session with null duration: counts as active day, adds 0 ms
+            ActivityRecord(ActivityKind.STRENGTH, "Pull", millis(2026, 12, 2, 18), null),
+        )
+        val byDate = groupActivitiesByDate(records, utc)
+        assertEquals(setOf(
+            LocalDate.of(2026, 12, 6),
+            LocalDate.of(2026, 12, 4),
+            LocalDate.of(2026, 12, 2),
+            LocalDate.of(2026, 11, 30),
+        ), byDate.keys)
+
+        val dec6 = summarizeTime(byDate[LocalDate.of(2026, 12, 6)].orEmpty())
+        assertEquals(4_500_000L, dec6.totalMs)
+        assertEquals(3_600_000L, dec6.strengthMs)
+        assertEquals(900_000L, dec6.runMs)
+        assertEquals("1 ч 15 мин", formatDuration(dec6.totalMs))
+        assertEquals("силовые 1 ч · бег 15 мин", formatTimeBreakdownParts(dec6))
+
+        val decMonth = monthTimeBreakdown(YearMonth.of(2026, 12), byDate)
+        assertEquals(5_100_000L, decMonth.totalMs)
+        assertEquals(3_600_000L, decMonth.strengthMs)
+        assertEquals(900_000L, decMonth.runMs)
+        assertEquals(600_000L, decMonth.timedMs)
+    }
 }

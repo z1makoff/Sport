@@ -1,5 +1,6 @@
 package com.z1makoff.sport.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Delete
 import androidx.room.Insert
@@ -7,6 +8,13 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
+
+data class AttemptActivity(
+    val id: Long,
+    @ColumnInfo(name = "workout_name") val workoutName: String,
+    @ColumnInfo(name = "started_at") val startedAt: Long,
+    @ColumnInfo(name = "total_ms") val totalMs: Long,
+)
 
 @Dao
 abstract class SportDao {
@@ -46,6 +54,14 @@ abstract class SportDao {
     @Query("DELETE FROM exercises WHERE workout_id = :workoutId") abstract suspend fun deleteExercises(workoutId: Long)
 
     @Query("SELECT started_at FROM attempts") abstract fun attemptDates(): Flow<List<Long>>
+    @Query(
+        """
+        SELECT a.id, w.name AS workout_name, a.started_at, a.total_ms
+        FROM attempts a JOIN workouts w ON w.id = a.workout_id
+        ORDER BY a.started_at DESC
+        """
+    )
+    abstract fun attemptActivities(): Flow<List<AttemptActivity>>
     @Insert abstract suspend fun insertAttempt(a: AttemptEntity): Long
     @Update abstract suspend fun updateAttempt(a: AttemptEntity)
     @Delete abstract suspend fun deleteAttempt(a: AttemptEntity)

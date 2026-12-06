@@ -41,4 +41,20 @@ class StrengthTest {
             assertEquals(STRENGTH_SEED[s.dayIndex].exercises.size, s.reps.size)
         }
     }
+
+    @Test fun restAndDurationFormatting() {
+        assertEquals("без отдыха", formatRest(0))
+        assertEquals("45 сек", formatRest(45))
+        assertEquals("1 мин", formatRest(60))
+        assertEquals("1:30", formatRest(90))
+        assertEquals("2 мин", formatRest(120))
+        assertEquals("3 мин", formatRest(180))
+
+        assertEquals("35 сек", formatDuration(35_000L))
+        assertEquals("15 мин", formatDuration(900_000L))
+        assertEquals("1 ч", formatDuration(3_600_000L))
+        assertEquals("1 ч 15 мин", formatDuration(4_500_000L))
+        assertEquals(120_000L, sessionDurationMs(1_000_000L, 1_120_000L))
+        assertEquals(0L, sessionDurationMs(2_000_000L, 1_000_000L))
+    }
 }

@@ -14,6 +14,9 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.z1makoff.sport.core.DEFAULT_REST_SEC
 import com.z1makoff.sport.core.STRENGTH_SEED
 import com.z1makoff.sport.core.STRENGTH_SEED_HISTORY
 import com.z1makoff.sport.core.formatReps
@@ -48,6 +51,8 @@ data class DayExerciseEntity(
     val sets: Int,
     /** null = body weight. */
     @ColumnInfo(name = "weight_kg") val weightKg: Double?,
+    /** Rest between sets in seconds; 0 = no rest timer. */
+    @ColumnInfo(name = "rest_sec", defaultValue = "120") val restSec: Int = DEFAULT_REST_SEC,
 )
 
 @Entity(
@@ -62,6 +67,8 @@ data class SessionEntity(
     @ColumnInfo(name = "body_weight_kg") val bodyWeightKg: Double?,
     /** false while the workout is in progress; it is saved as you type. */
     val finished: Boolean,
+    @ColumnInfo(name = "finished_at") val finishedAt: Long? = null,
+    @ColumnInfo(name = "duration_ms") val durationMs: Long? = null,
 )
 
 /** One exercise in a session: a copy of the plan plus the reps actually done. */
@@ -80,6 +87,7 @@ data class EntryEntity(
     @ColumnInfo(name = "weight_kg") val weightKg: Double?,
     /** "8,8,8,5"; empty slots for sets not done. */
     val reps: String,
+    @ColumnInfo(name = "rest_sec", defaultValue = "120") val restSec: Int = DEFAULT_REST_SEC,
 )
 
 data class DaySummary(
@@ -89,6 +97,14 @@ data class DaySummary(
     val sessions: Int,
     @ColumnInfo(name = "last_at") val lastAt: Long?,
     @ColumnInfo(name = "draft_id") val draftId: Long?,
+)
+
+data class FinishedStrengthSummary(
+    val id: Long,
+    @ColumnInfo(name = "day_name") val dayName: String,
+    @ColumnInfo(name = "started_at") val startedAt: Long,
+    @ColumnInfo(name = "finished_at") val finishedAt: Long?,
+    @ColumnInfo(name = "duration_ms") val durationMs: Long?,
 )
 
 @Dao
@@ -140,14 +156,34 @@ abstract class StrengthDao {
     abstract suspend fun updateDay(id: Long, name: String, note: String)
     @Query("SELECT started_at FROM sessions WHERE finished = 1")
     abstract fun finishedSessionDates(): Flow<List<Long>>
+    @Query(
+        """
+        SELECT s.id, d.name AS day_name, s.started_at, s.finished_at, s.duration_ms
+        FROM sessions s JOIN days d ON d.id = s.day_id
+        WHERE s.finished = 1
+        ORDER BY s.started_at DESC
+        """
+    )
+    abstract fun finishedSessionSummaries(): Flow<List<FinishedStrengthSummary>>
     @Insert abstract suspend fun insertDay(d: StrengthDayEntity): Long
     @Insert abstract suspend fun insertDayExercises(e: List<DayExerciseEntity>)
+    @Insert abstract suspend fun insertDayExercise(e: DayExerciseEntity): Long
+    @Update abstract suspend fun updateDayExercise(e: DayExerciseEntity)
+    @Query("DELETE FROM day_exercises WHERE id = :id") abstract suspend fun deleteDayExercise(id: Long)
+    @Query("SELECT COALESCE(MAX(position), -1) FROM day_exercises WHERE day_id = :dayId")
+    abstract suspend fun maxDayExercisePosition(dayId: Long): Int
+    @Transaction
+    open suspend fun swapDayExercises(a: DayExerciseEntity, b: DayExerciseEntity) {
+        updateDayExercise(a.copy(position = b.position))
+        updateDayExercise(b.copy(position = a.position))
+    }
     @Insert abstract suspend fun insertSession(s: SessionEntity): Long
     @Update abstract suspend fun updateSession(s: SessionEntity)
     @Query("DELETE FROM sessions WHERE id = :id") abstract suspend fun deleteSession(id: Long)
     @Insert abstract suspend fun insertEntries(e: List<EntryEntity>)
     @Insert abstract suspend fun insertEntry(e: EntryEntity): Long
     @Update abstract suspend fun updateEntry(e: EntryEntity)
+    @Query("DELETE FROM entries WHERE id = :id") abstract suspend fun deleteEntry(id: Long)
 
     /** Starts a workout from the day's plan; weights come from last time if they changed. */
     @Transaction
@@ -165,6 +201,7 @@ abstract class StrengthDao {
                 sets = ex.sets,
                 weightKg = if (last != null) last.weightKg else ex.weightKg,
                 reps = formatReps(List(ex.sets) { null }),
+                restSec = ex.restSec,
             )
         })
         return id
@@ -177,7 +214,10 @@ abstract class StrengthDao {
         val dayIds = STRENGTH_SEED.mapIndexed { i, d ->
             val dayId = insertDay(StrengthDayEntity(name = d.name, note = d.note, position = i))
             insertDayExercises(d.exercises.mapIndexed { p, e ->
-                DayExerciseEntity(dayId = dayId, position = p, name = e.name, targetReps = e.targetReps, sets = e.sets, weightKg = e.weightKg)
+                DayExerciseEntity(
+                    dayId = dayId, position = p, name = e.name,
+                    targetReps = e.targetReps, sets = e.sets, weightKg = e.weightKg, restSec = e.restSec,
+                )
             })
             dayId
         }
@@ -185,7 +225,10 @@ abstract class StrengthDao {
             val day = STRENGTH_SEED[s.dayIndex]
             val sid = insertSession(SessionEntity(dayId = dayIds[s.dayIndex], startedAt = s.millis(), bodyWeightKg = s.bodyWeightKg, finished = true))
             insertEntries(day.exercises.mapIndexed { p, e ->
-                EntryEntity(sessionId = sid, position = p, name = e.name, targetReps = e.targetReps, sets = e.sets, weightKg = e.weightKg, reps = s.reps[p])
+                EntryEntity(
+                    sessionId = sid, position = p, name = e.name,
+                    targetReps = e.targetReps, sets = e.sets, weightKg = e.weightKg, reps = s.reps[p], restSec = e.restSec,
+                )
             })
         }
     }
@@ -193,14 +236,26 @@ abstract class StrengthDao {
 
 @Database(
     entities = [StrengthDayEntity::class, DayExerciseEntity::class, SessionEntity::class, EntryEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class StrengthDatabase : RoomDatabase() {
     abstract fun dao(): StrengthDao
 
     companion object {
+        /** v2: per-exercise rest time and automatic session duration tracking. */
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `day_exercises` ADD COLUMN `rest_sec` INTEGER NOT NULL DEFAULT 120")
+                db.execSQL("ALTER TABLE `entries` ADD COLUMN `rest_sec` INTEGER NOT NULL DEFAULT 120")
+                db.execSQL("ALTER TABLE `sessions` ADD COLUMN `finished_at` INTEGER")
+                db.execSQL("ALTER TABLE `sessions` ADD COLUMN `duration_ms` INTEGER")
+            }
+        }
+
         fun create(context: Context): StrengthDatabase =
-            Room.databaseBuilder(context, StrengthDatabase::class.java, "strength.db").build()
+            Room.databaseBuilder(context, StrengthDatabase::class.java, "strength.db")
+                .addMigrations(MIGRATION_1_2)
+                .build()
     }
 }

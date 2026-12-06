@@ -40,7 +40,42 @@ fun planBeaten(targetReps: Int?, sets: Int, reps: List<Int?>): Boolean {
     return reps.take(sets).all { it != null && it >= targetReps }
 }
 
-data class SeedExercise(val name: String, val targetReps: Int?, val sets: Int, val weightKg: Double?)
+/** "без отдыха", "45 сек", "1 мин", "1:30", "3 мин". */
+fun formatRest(restSec: Int): String {
+    val s = restSec.coerceAtLeast(0)
+    if (s == 0) return "без отдыха"
+    if (s < 60) return "$s сек"
+    val min = s / 60
+    val rem = s % 60
+    return if (rem == 0) "$min мин" else "%d:%02d".format(min, rem)
+}
+
+/** Human-readable workout duration: "45 сек", "15 мин", "1 ч", "1 ч 15 мин". */
+fun formatDuration(durationMs: Long): String {
+    val totalSec = durationMs.coerceAtLeast(0L) / 1000L
+    if (totalSec < 60L) return "$totalSec сек"
+    val totalMin = totalSec / 60L
+    val h = totalMin / 60L
+    val m = totalMin % 60L
+    return when {
+        h == 0L -> "$m мин"
+        m == 0L -> "$h ч"
+        else -> "$h ч $m мин"
+    }
+}
+
+fun sessionDurationMs(startedAt: Long, finishedAt: Long): Long =
+    (finishedAt - startedAt).coerceAtLeast(0L)
+
+const val DEFAULT_REST_SEC = 120
+
+data class SeedExercise(
+    val name: String,
+    val targetReps: Int?,
+    val sets: Int,
+    val weightKg: Double?,
+    val restSec: Int = DEFAULT_REST_SEC,
+)
 data class SeedDay(val name: String, val note: String, val exercises: List<SeedExercise>)
 data class SeedSession(
     val dayIndex: Int,
@@ -55,32 +90,32 @@ val STRENGTH_SEED: List<SeedDay> = listOf(
     SeedDay(
         "Push A", "Наклонная скамья",
         listOf(
-            SeedExercise("Жим на наклонной скамье", 6, 4, 70.0),
-            SeedExercise("Брусья", null, 3, null),
-            SeedExercise("Махи в стороны", null, 3, 8.0),
-            SeedExercise("Отжимания", null, 2, null),
-            SeedExercise("Подъём ног к перекладине", null, 3, null),
+            SeedExercise("Жим на наклонной скамье", 6, 4, 70.0, restSec = 180),
+            SeedExercise("Брусья", null, 3, null, restSec = 120),
+            SeedExercise("Махи в стороны", null, 3, 8.0, restSec = 60),
+            SeedExercise("Отжимания", null, 2, null, restSec = 90),
+            SeedExercise("Подъём ног к перекладине", null, 3, null, restSec = 90),
         ),
     ),
     SeedDay(
         "Pull", "Спина и бицепс",
         listOf(
-            SeedExercise("Подтягивания", 6, 4, 20.0),
-            SeedExercise("Махи в стороны", null, 3, 8.0),
-            SeedExercise("Тяга в наклоне", 8, 3, 60.0),
-            SeedExercise("Подтягивания обратным хватом", null, 3, null),
-            SeedExercise("Жим стоя", 6, 3, 55.0),
-            SeedExercise("Молотки", 12, 3, 10.0),
+            SeedExercise("Подтягивания", 6, 4, 20.0, restSec = 180),
+            SeedExercise("Махи в стороны", null, 3, 8.0, restSec = 60),
+            SeedExercise("Тяга в наклоне", 8, 3, 60.0, restSec = 120),
+            SeedExercise("Подтягивания обратным хватом", null, 3, null, restSec = 120),
+            SeedExercise("Жим стоя", 6, 3, 55.0, restSec = 180),
+            SeedExercise("Молотки", 12, 3, 10.0, restSec = 60),
         ),
     ),
     SeedDay(
         "Push B", "Жим лёжа",
         listOf(
-            SeedExercise("Жим лёжа", 6, 4, 70.0),
-            SeedExercise("Брусья", null, 3, 20.0),
-            SeedExercise("Махи в стороны", null, 3, 8.0),
-            SeedExercise("Отжимания", null, 2, null),
-            SeedExercise("Подъём ног к перекладине", null, 3, null),
+            SeedExercise("Жим лёжа", 6, 4, 70.0, restSec = 180),
+            SeedExercise("Брусья", null, 3, 20.0, restSec = 120),
+            SeedExercise("Махи в стороны", null, 3, 8.0, restSec = 60),
+            SeedExercise("Отжимания", null, 2, null, restSec = 90),
+            SeedExercise("Подъём ног к перекладине", null, 3, null, restSec = 90),
         ),
     ),
 )

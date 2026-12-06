@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,11 +38,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.z1makoff.sport.core.ActivityDayStatus
+import com.z1makoff.sport.core.ActivityKind
+import com.z1makoff.sport.core.ActivityRecord
 import com.z1makoff.sport.core.CalendarDayCell
-import com.z1makoff.sport.core.activeDatesFromMillis
 import com.z1makoff.sport.core.buildMonthGrid
+import com.z1makoff.sport.core.formatDuration
+import com.z1makoff.sport.core.formatKm
 import com.z1makoff.sport.core.formatMonthTitle
+import com.z1makoff.sport.core.formatTimeBreakdownParts
+import com.z1makoff.sport.core.groupActivitiesByDate
 import com.z1makoff.sport.core.monthSummary
+import com.z1makoff.sport.core.monthTimeBreakdown
+import com.z1makoff.sport.core.summarizeTime
 import com.z1makoff.sport.data.SportDao
 import com.z1makoff.sport.strength.StrengthDao
 import com.z1makoff.sport.ui.theme.Ahead
@@ -50,30 +58,60 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 private val WEEKDAYS_RU = listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
+private val SHORT_MONTHS_GEN = arrayOf(
+    "янв", "фев", "мар", "апр", "май", "июн",
+    "июл", "авг", "сен", "окт", "ноя", "дек",
+)
 
-/** Monthly activity calendar on the home screen: green check for active days, red cross for missed ones. */
+private fun formatShortDate(date: LocalDate, today: LocalDate): String = when (date) {
+    today -> "Сегодня"
+    today.minusDays(1) -> "Вчера"
+    else -> "${date.dayOfMonth} ${SHORT_MONTHS_GEN[date.monthValue - 1]}"
+}
+
+/**
+ * Monthly activity calendar on the home screen:
+ * - green check for active days, red cross for missed ones;
+ * - combined time statistics (strength + runs + timed workouts) per day and per month.
+ */
 @Composable
 fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao) {
-    val runDatesFlow = remember(sportDao) { sportDao.runDates() }
-    val attemptDatesFlow = remember(sportDao) { sportDao.attemptDates() }
-    val strengthDatesFlow = remember(strengthDao) { strengthDao.finishedSessionDates() }
+    val runsFlow = remember(sportDao) { sportDao.runs() }
+    val attemptsFlow = remember(sportDao) { sportDao.attemptActivities() }
+    val strengthFlow = remember(strengthDao) { strengthDao.finishedSessionSummaries() }
 
-    val runDates by runDatesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
-    val attemptDates by attemptDatesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
-    val strengthDates by strengthDatesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val runs by runsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val attempts by attemptsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val strengthSessions by strengthFlow.collectAsStateWithLifecycle(initialValue = emptyList())
 
     val today = LocalDate.now()
     val currentMonth = YearMonth.from(today)
     var displayedMonth by remember { mutableStateOf(currentMonth) }
+    var selectedDate by remember { mutableStateOf<LocalDate?>(today) }
 
-    val activeDates = remember(runDates, attemptDates, strengthDates) {
-        activeDatesFromMillis(runDates + attemptDates + strengthDates)
+    val byDate = remember(runs, attempts, strengthSessions) {
+        val records = buildList {
+            strengthSessions.forEach { s ->
+                add(ActivityRecord(ActivityKind.STRENGTH, s.dayName, s.startedAt, s.durationMs))
+            }
+            runs.forEach { r ->
+                add(ActivityRecord(ActivityKind.RUN, "Бег · ${formatKm(r.distanceM)}", r.startedAt, r.durationMs))
+            }
+            attempts.forEach { a ->
+                add(ActivityRecord(ActivityKind.TIMED, a.workoutName, a.startedAt, a.totalMs))
+            }
+        }
+        groupActivitiesByDate(records)
     }
+    val activeDates = byDate.keys
     val weeks = remember(displayedMonth, today, activeDates) {
         buildMonthGrid(displayedMonth, today, activeDates)
     }
     val summary = remember(displayedMonth, today, activeDates) {
         monthSummary(displayedMonth, today, activeDates)
+    }
+    val monthTime = remember(displayedMonth, byDate) {
+        monthTimeBreakdown(displayedMonth, byDate)
     }
 
     Card(
@@ -88,14 +126,20 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao) {
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = { displayedMonth = displayedMonth.minusMonths(1) }) {
+                IconButton(onClick = {
+                    displayedMonth = displayedMonth.minusMonths(1)
+                    selectedDate = null
+                }) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Предыдущий месяц")
                 }
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable(enabled = displayedMonth != currentMonth) { displayedMonth = currentMonth }
+                        .clickable(enabled = displayedMonth != currentMonth) {
+                            displayedMonth = currentMonth
+                            selectedDate = today
+                        }
                         .padding(vertical = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -105,7 +149,7 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao) {
                         fontWeight = FontWeight.SemiBold,
                     )
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -116,10 +160,20 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao) {
                             Icon(Icons.Default.Close, contentDescription = null, tint = Behind, modifier = Modifier.size(14.dp))
                             Text("${summary.missedCount}", style = MaterialTheme.typography.labelMedium, color = Behind)
                         }
+                        if (monthTime.totalMs > 0L) {
+                            Text(
+                                "· ${formatDuration(monthTime.totalMs)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
                 IconButton(
-                    onClick = { displayedMonth = displayedMonth.plusMonths(1) },
+                    onClick = {
+                        displayedMonth = displayedMonth.plusMonths(1)
+                        selectedDate = if (displayedMonth == currentMonth) today else null
+                    },
                     enabled = displayedMonth < currentMonth,
                 ) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Следующий месяц")
@@ -147,37 +201,133 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao) {
                         if (cell == null) {
                             Spacer(Modifier.weight(1f))
                         } else {
-                            CalendarCellView(cell, Modifier.weight(1f))
+                            CalendarCellView(
+                                cell = cell,
+                                selected = selectedDate == cell.date,
+                                onClick = {
+                                    selectedDate = if (selectedDate == cell.date) null else cell.date
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
                         }
                     }
                 }
+            }
+
+            val day = selectedDate
+            val dayRecords = if (day != null) byDate[day].orEmpty() else emptyList()
+            val showDayDetails = day != null && (dayRecords.isNotEmpty() || day != today)
+            val showMonthBreakdown = monthTime.totalMs > 0L
+
+            if (showDayDetails || showMonthBreakdown) {
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+
+            if (showDayDetails && day != null) {
+                val dayTime = remember(dayRecords) { summarizeTime(dayRecords) }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            formatShortDate(day, today),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        when {
+                            dayTime.totalMs > 0L -> Text(
+                                "Всего: ${formatDuration(dayTime.totalMs)}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Ahead,
+                            )
+                            dayRecords.isEmpty() && day.isBefore(today) -> Text(
+                                "Пропущен",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Behind,
+                            )
+                            dayRecords.isEmpty() -> Text(
+                                "Нет записей",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    val parts = formatTimeBreakdownParts(dayTime)
+                    if (dayRecords.size > 1 && parts.isNotEmpty()) {
+                        Text(
+                            parts,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    dayRecords.forEach { rec ->
+                        val line = buildString {
+                            append("• ")
+                            append(rec.title)
+                            rec.durationMs?.takeIf { it > 0L }?.let {
+                                append(" — ")
+                                append(formatDuration(it))
+                            }
+                        }
+                        Text(
+                            line,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            if (showMonthBreakdown) {
+                val parts = formatTimeBreakdownParts(monthTime)
+                Text(
+                    buildString {
+                        append("За месяц: ")
+                        append(formatDuration(monthTime.totalMs))
+                        if (parts.isNotEmpty()) append(" ($parts)")
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun CalendarCellView(cell: CalendarDayCell, modifier: Modifier = Modifier) {
+private fun CalendarCellView(
+    cell: CalendarDayCell,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val shape = RoundedCornerShape(8.dp)
     val bg = when (cell.status) {
-        ActivityDayStatus.DONE -> Ahead.copy(alpha = 0.14f)
-        ActivityDayStatus.MISSED -> Behind.copy(alpha = 0.12f)
-        ActivityDayStatus.TODAY_PENDING, ActivityDayStatus.FUTURE -> Color.Transparent
+        ActivityDayStatus.DONE -> Ahead.copy(alpha = if (selected) 0.28f else 0.14f)
+        ActivityDayStatus.MISSED -> Behind.copy(alpha = if (selected) 0.24f else 0.12f)
+        ActivityDayStatus.TODAY_PENDING, ActivityDayStatus.FUTURE ->
+            if (selected) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent
     }
     val textColor = when (cell.status) {
         ActivityDayStatus.FUTURE -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
         else -> MaterialTheme.colorScheme.onSurface
     }
-    val borderMod = if (cell.isToday) {
-        Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, shape)
-    } else {
-        Modifier
+    val borderMod = when {
+        cell.isToday -> Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, shape)
+        selected -> Modifier.border(1.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), shape)
+        else -> Modifier
     }
     Column(
         modifier = modifier
             .clip(shape)
             .background(bg)
             .then(borderMod)
+            .clickable(onClick = onClick)
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -185,7 +335,7 @@ private fun CalendarCellView(cell: CalendarDayCell, modifier: Modifier = Modifie
         Text(
             text = cell.date.dayOfMonth.toString(),
             style = MaterialTheme.typography.labelSmall,
-            fontWeight = if (cell.isToday) FontWeight.Bold else FontWeight.Normal,
+            fontWeight = if (cell.isToday || selected) FontWeight.Bold else FontWeight.Normal,
             color = textColor,
         )
         when (cell.status) {
