@@ -1,12 +1,19 @@
 package com.z1makoff.sport
 
 import android.app.Application
+import com.z1makoff.sport.backup.Backup
 import com.z1makoff.sport.data.SportDao
 import com.z1makoff.sport.data.SportDatabase
 import com.z1makoff.sport.strength.StrengthDao
 import com.z1makoff.sport.strength.StrengthDatabase
 
 class SportApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        // Applies a pending restore before any database is opened, then schedules Drive sync.
+        Backup.install(this)
+    }
+
     val dao: SportDao by lazy { SportDatabase.create(this).dao() }
     val strength: StrengthDao by lazy { StrengthDatabase.create(this).dao() }
 }

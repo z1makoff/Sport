@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android's own Auto Backup (max 25 MB): only databases and settings, never photos/videos,
+     otherwise the size limit is hit and nothing is backed up. Media go to Google Drive. -->
+<full-backup-content>
+    <include domain="database" path="." />
+    <include domain="sharedpref" path="." />
+    <exclude domain="sharedpref" path="backup.xml" />
+</full-backup-content>
