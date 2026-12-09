@@ -1,5 +1,6 @@
 package com.z1makoff.sport.ui.strength
 
+import com.z1makoff.sport.body.BodyDao
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -131,7 +132,7 @@ private val REST_DONE_VIBRATION = longArrayOf(0, 300, 150, 300, 150, 450)
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StrengthSessionScreen(dao: StrengthDao, sessionId: Long, onClose: () -> Unit) {
+fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onClose: () -> Unit) {
     val context = LocalContext.current
     val view = LocalView.current
     val cues = remember(context) { Cues(context) }
@@ -173,7 +174,14 @@ fun StrengthSessionScreen(dao: StrengthDao, sessionId: Long, onClose: () -> Unit
     }
 
     LaunchedEffect(sessionId) {
-        val s = dao.sessionOnce(sessionId) ?: run { onClose(); return@LaunchedEffect }
+        var s = dao.sessionOnce(sessionId) ?: run { onClose(); return@LaunchedEffect }
+        // Weighed in this morning on the «Тело» tab? Use that, so it is typed only once a day.
+        if (s.bodyWeightKg == null && !s.finished) {
+            body.weightOn(sessionDate(s.startedAt).toString())?.let { w ->
+                s = s.copy(bodyWeightKg = w.kg)
+                dao.updateSession(s)
+            }
+        }
         session = s
         bodyWeight = s.bodyWeightKg?.let { formatKg(it) } ?: ""
         items.clear()
@@ -371,7 +379,11 @@ fun StrengthSessionScreen(dao: StrengthDao, sessionId: Long, onClose: () -> Unit
                                 if (ok) {
                                     val upd = s.copy(bodyWeightKg = kg)
                                     session = upd
-                                    scope.launch { dao.updateSession(upd) }
+                                    scope.launch {
+                                        dao.updateSession(upd)
+                                        // The same number goes to the weight log and its chart.
+                                        if (kg != null && kg >= 20.0) body.setWeight(sessionDate(s.startedAt), kg)
+                                    }
                                 }
                             },
                             modifier = Modifier.width(104.dp),
@@ -906,3 +918,6 @@ private fun ManualRepsDialog(
         },
     )
 }
+
+private fun sessionDate(millis: Long): java.time.LocalDate =
+    java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault()).toLocalDate()

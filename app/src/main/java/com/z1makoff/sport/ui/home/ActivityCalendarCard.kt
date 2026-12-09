@@ -58,6 +58,8 @@ import com.z1makoff.sport.core.monthTimeBreakdown
 import com.z1makoff.sport.core.summarizeTime
 import com.z1makoff.sport.core.weekSummary
 import com.z1makoff.sport.core.weekTimeBreakdown
+import com.z1makoff.sport.body.BodyDao
+import com.z1makoff.sport.core.formatKg
 import com.z1makoff.sport.data.SportDao
 import com.z1makoff.sport.strength.StrengthDao
 import com.z1makoff.sport.ui.theme.Ahead
@@ -84,7 +86,7 @@ private fun formatShortDate(date: LocalDate, today: LocalDate): String = when (d
  * - shows green check / red cross and combined time statistics (strength + runs + timed).
  */
 @Composable
-fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao) {
+fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao, bodyDao: BodyDao) {
     val runsFlow = remember(sportDao) { sportDao.runs() }
     val attemptsFlow = remember(sportDao) { sportDao.attemptActivities() }
     val strengthFlow = remember(strengthDao) { strengthDao.finishedSessionSummaries() }
@@ -92,6 +94,12 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao) {
     val runs by runsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val attempts by attemptsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val strengthSessions by strengthFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val weightsFlow = remember(bodyDao) { bodyDao.weights() }
+    val mealsFlow = remember(bodyDao) { bodyDao.meals() }
+    val selfiesFlow = remember(bodyDao) { bodyDao.selfies() }
+    val weights by weightsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val meals by mealsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val selfies by selfiesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
 
     val today = LocalDate.now()
     val currentMonth = YearMonth.from(today)
@@ -258,7 +266,16 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao) {
 
             val day = selectedDate
             val dayRecords = if (day != null) byDate[day].orEmpty() else emptyList()
-            val showDayDetails = day != null && (dayRecords.isNotEmpty() || day != today)
+            // Body notes for the selected day: weight, calories, selfie.
+            val bodyLine = if (day == null) null else {
+                val key = day.toString()
+                listOfNotNull(
+                    weights.firstOrNull { it.date == key }?.let { "вес ${formatKg(it.kg)} кг" },
+                    meals.filter { it.date == key }.sumOf { it.kcal }.takeIf { it > 0 }?.let { "$it ккал" },
+                    if (selfies.any { it.date == key }) "селфи ✓" else null,
+                ).joinToString(" · ").ifEmpty { null }
+            }
+            val showDayDetails = day != null && (dayRecords.isNotEmpty() || day != today || bodyLine != null)
             val showPeriodBreakdown = periodTime.totalMs > 0L
 
             if (showDayDetails || showPeriodBreakdown) {
@@ -305,6 +322,13 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao) {
                             parts,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    bodyLine?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
                         )
                     }
                     dayRecords.forEach { rec ->

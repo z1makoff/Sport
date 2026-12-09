@@ -5,6 +5,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.lifecycleScope
+import com.z1makoff.sport.body.importStrengthWeights
+import kotlinx.coroutines.launch
 import com.z1makoff.sport.ui.SportNav
 import com.z1makoff.sport.ui.theme.SportTheme
 
@@ -18,8 +21,10 @@ class MainActivity : ComponentActivity() {
         val app = application as SportApp
         val dao = app.dao
         val strength = app.strength
+        val body = app.body
+        lifecycleScope.launch { importStrengthWeights(body, strength) }
         setContent {
-            SportTheme { SportNav(dao, strength) }
+            SportTheme { SportNav(dao, strength, body) }
         }
     }
 }
