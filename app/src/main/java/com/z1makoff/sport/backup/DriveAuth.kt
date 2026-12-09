@@ -3,9 +3,9 @@ package com.z1makoff.sport.backup
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import com.google.android.gms.auth.GoogleAuthUtil
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
-import com.google.android.gms.auth.api.identity.ClearTokenRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.Scope
@@ -48,12 +48,9 @@ object DriveAuth {
         Result.Failed(explain(e))
     }
 
-    suspend fun clearToken(context: Context, token: String) {
-        runCatching {
-            Identity.getAuthorizationClient(context)
-                .clearToken(ClearTokenRequest.builder().setToken(token).build())
-                .await()
-        }
+    /** Drops a rejected token from Play services' cache. Blocking: call off the main thread. */
+    fun clearToken(context: Context, token: String) {
+        runCatching { GoogleAuthUtil.clearToken(context, token) }
     }
 
     private fun toResult(r: AuthorizationResult): Result {
