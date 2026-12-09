@@ -154,7 +154,10 @@ fun BodyScreen(
                                 Triple("Сейчас", "${formatKg(summary.latest.kg)} кг", null),
                                 Triple("За 7 дней", formatKgDelta(summary.change7), deltaColor(summary.change7)),
                                 Triple("За 30 дней", formatKgDelta(summary.change30), deltaColor(summary.change30)),
-                                Triple("С начала", formatKgDelta(summary.changeAll), deltaColor(summary.changeAll)),
+                                Triple(
+                                    summary.first?.let { "С ${it.date.format(DateTimeFormatter.ofPattern("d.MM.yy"))}" } ?: "С начала",
+                                    formatKgDelta(summary.changeAll), deltaColor(summary.changeAll),
+                                ),
                                 Triple("Минимум", "${formatKg(summary.min!!.kg)} кг", null),
                                 Triple("Средний за неделю", summary.avg7?.let { "${formatKg(Math.round(it * 10) / 10.0)} кг" } ?: "—", null),
                             )
