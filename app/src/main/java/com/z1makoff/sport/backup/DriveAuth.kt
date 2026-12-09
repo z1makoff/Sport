@@ -60,12 +60,19 @@ object DriveAuth {
         return if (token != null) Result.Token(token) else Result.Failed("Google не выдал доступ")
     }
 
-    private fun explain(e: ApiException): String = when (e.statusCode) {
-        10 -> "Google Cloud ещё не настроен для приложения (нет OAuth-клиента Android с этим SHA-1). Смотри инструкцию в описании."
-        7 -> "Нет интернета"
-        12501, 16 -> "Вход отменён"
-        else -> "Ошибка Google (${e.statusCode}): ${e.message}"
+    private fun explain(e: ApiException): String = when {
+        e.statusCode == 10 || e.message.orEmpty().contains("UNREGISTERED_ON_API_CONSOLE") ->
+            "Google пока не знает это приложение. Нужно один раз настроить Google Cloud: включить Google Drive API " +
+                "и создать OAuth-клиент Android (пакет com.z1makoff.sport, SHA-1 $SHA1). После настройки подожди 5 минут и попробуй снова."
+        else -> when (e.statusCode) {
+            7 -> "Нет интернета"
+            12501, 16 -> "Вход отменён"
+            else -> "Ошибка Google (${e.statusCode}): ${e.message}"
+        }
     }
+
+    /** Fingerprint of app/debug.keystore, which signs every build. */
+    const val SHA1 = "41:BE:D4:F3:09:1C:53:32:47:AC:C6:50:6C:21:B6:1F:55:8E:B6:2D"
 }
 
 suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { cont ->
