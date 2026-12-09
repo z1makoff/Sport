@@ -16,6 +16,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -26,11 +27,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.z1makoff.sport.R
 import com.z1makoff.sport.core.formatTime
 import com.z1makoff.sport.core.goalMs
 import com.z1makoff.sport.data.SportDao
@@ -43,13 +46,23 @@ fun HomeScreen(
     dao: SportDao,
     onOpen: (Long) -> Unit,
     onCreate: () -> Unit,
+    onBackup: () -> Unit = {},
     header: @Composable () -> Unit = {},
     bottomBar: @Composable () -> Unit = {},
 ) {
     val flow = remember(dao) { dao.summaries() }
     val items by flow.collectAsStateWithLifecycle(initialValue = null)
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Мои тренировки", fontWeight = FontWeight.Bold) }) },
+        topBar = {
+            TopAppBar(
+                title = { Text("Мои тренировки", fontWeight = FontWeight.Bold) },
+                actions = {
+                    IconButton(onClick = onBackup) {
+                        Icon(painterResource(R.drawable.ic_cloud), contentDescription = "Резервная копия")
+                    }
+                },
+            )
+        },
         bottomBar = bottomBar,
     ) { pad ->
         val list = items.orEmpty()

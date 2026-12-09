@@ -64,6 +64,9 @@ dependencies {
     implementation("androidx.room:room-ktx:2.6.1")
     ksp("androidx.room:room-compiler:2.6.1")
 
+    // Google Drive backup: Google sign-in (Play services) and background sync.
+    implementation("com.google.android.gms:play-services-auth:21.3.0")
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
     // Daily selfie clip (front camera) and the timelapse built from them.
     val camerax = "1.4.1"
     implementation("androidx.camera:camera-camera2:$camerax")

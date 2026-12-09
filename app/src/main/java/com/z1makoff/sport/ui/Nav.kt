@@ -12,6 +12,7 @@ import androidx.navigation.navArgument
 import com.z1makoff.sport.body.BodyDao
 import com.z1makoff.sport.data.SportDao
 import com.z1makoff.sport.strength.StrengthDao
+import com.z1makoff.sport.ui.backup.BackupScreen
 import com.z1makoff.sport.ui.body.BodyScreen
 import com.z1makoff.sport.ui.body.SelfieCaptureScreen
 import com.z1makoff.sport.ui.body.TodayCheckInCard
@@ -46,6 +47,7 @@ fun SportNav(dao: SportDao, strength: StrengthDao, body: BodyDao) {
                 dao = dao,
                 onOpen = { nav.navigate("detail/$it") },
                 onCreate = { nav.navigate("edit/0") },
+                onBackup = { nav.navigate("backup") },
                 header = {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         ActiveSessionBanner(strength) { nav.navigate("strength-session/$it") }
@@ -76,6 +78,9 @@ fun SportNav(dao: SportDao, strength: StrengthDao, body: BodyDao) {
                 sessionId = entry.arguments!!.getLong("id"),
                 onClose = { nav.popBackStack() },
             )
+        }
+        composable("backup") {
+            BackupScreen(onBack = { nav.popBackStack() })
         }
         composable("runs") {
             RunningScreen(dao = dao, bottomBar = { MainTabsBar(MainTab.Runs, selectTab) })
