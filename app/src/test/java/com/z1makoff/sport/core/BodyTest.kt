@@ -44,6 +44,12 @@ class BodyTest {
         assertEquals(81.3, s.avg7!!, 1e-9)
         assertNull(weightSummary(emptyList(), today).latest)
         assertNull(weightSummary(listOf(WeightPoint(today, 80.0)), today).change7)
+        // Only an old weigh-in months ago: no "week" or "month" change, just "since".
+        val gap = weightSummary(listOf(WeightPoint(d(96), 82.0), WeightPoint(today, 100.0)), today)
+        assertNull(gap.change7)
+        assertNull(gap.change30)
+        assertEquals(18.0, gap.changeAll!!, 1e-9)
+        assertEquals(d(96), gap.first!!.date)
     }
 
     @Test fun trendLine() {

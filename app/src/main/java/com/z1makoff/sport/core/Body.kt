@@ -12,11 +12,15 @@ data class WeightPoint(val date: LocalDate, val kg: Double)
 
 data class WeightSummary(
     val latest: WeightPoint?,
-    /** Latest minus the weight about 7 / 30 days before it (closest entry on or before). */
+    /**
+     * Latest minus the weight about 7 / 30 days before it: the closest entry on or before that day,
+     * but no older than twice the period — a weigh-in from months ago is not "this week's" change.
+     */
     val change7: Double?,
     val change30: Double?,
     /** Latest minus the very first entry. */
     val changeAll: Double?,
+    val first: WeightPoint?,
     val min: WeightPoint?,
     val max: WeightPoint?,
     /** Average of the entries of the last 7 days (counting from [today]). */
@@ -44,9 +48,10 @@ private fun weightOnOrBefore(sorted: List<WeightPoint>, date: LocalDate): Weight
 
 fun weightSummary(points: List<WeightPoint>, today: LocalDate): WeightSummary {
     val sorted = points.sortedBy { it.date }
-    val latest = sorted.lastOrNull() ?: return WeightSummary(null, null, null, null, null, null, null)
+    val latest = sorted.lastOrNull() ?: return WeightSummary(null, null, null, null, null, null, null, null)
     fun changeSince(days: Long): Double? {
         val ref = weightOnOrBefore(sorted, latest.date.minusDays(days)) ?: return null
+        if (ref.date.isBefore(latest.date.minusDays(days * 2))) return null
         return latest.kg - ref.kg
     }
     val week = sorted.filter { !it.date.isBefore(today.minusDays(6)) && !it.date.isAfter(today) }
@@ -55,6 +60,7 @@ fun weightSummary(points: List<WeightPoint>, today: LocalDate): WeightSummary {
         change7 = changeSince(7),
         change30 = changeSince(30),
         changeAll = if (sorted.size > 1) latest.kg - sorted.first().kg else null,
+        first = if (sorted.size > 1) sorted.first() else null,
         min = sorted.minByOrNull { it.kg },
         max = sorted.maxByOrNull { it.kg },
         avg7 = if (week.isEmpty()) null else week.sumOf { it.kg } / week.size,
