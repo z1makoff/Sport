@@ -108,6 +108,11 @@ data class FinishedStrengthSummary(
     @ColumnInfo(name = "duration_ms") val durationMs: Long?,
 )
 
+data class SessionBodyWeight(
+    @ColumnInfo(name = "started_at") val startedAt: Long,
+    @ColumnInfo(name = "body_weight_kg") val bodyWeightKg: Double,
+)
+
 @Dao
 abstract class StrengthDao {
     @Query(
@@ -169,6 +174,8 @@ abstract class StrengthDao {
         """
     )
     abstract fun finishedSessionSummaries(): Flow<List<FinishedStrengthSummary>>
+    @Query("SELECT started_at, body_weight_kg FROM sessions WHERE finished = 1 AND body_weight_kg IS NOT NULL")
+    abstract suspend fun sessionBodyWeights(): List<SessionBodyWeight>
     @Insert abstract suspend fun insertDay(d: StrengthDayEntity): Long
     @Insert abstract suspend fun insertDayExercises(e: List<DayExerciseEntity>)
     @Insert abstract suspend fun insertDayExercise(e: DayExerciseEntity): Long

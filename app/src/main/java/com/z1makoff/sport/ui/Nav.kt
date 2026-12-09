@@ -9,9 +9,13 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.z1makoff.sport.body.BodyDao
 import com.z1makoff.sport.data.SportDao
 import com.z1makoff.sport.strength.StrengthDao
 import com.z1makoff.sport.ui.backup.BackupScreen
+import com.z1makoff.sport.ui.body.BodyScreen
+import com.z1makoff.sport.ui.body.SelfieCaptureScreen
+import com.z1makoff.sport.ui.body.TodayCheckInCard
 import com.z1makoff.sport.ui.detail.DetailScreen
 import com.z1makoff.sport.ui.edit.EditWorkoutScreen
 import com.z1makoff.sport.ui.home.ActivityCalendarCard
@@ -24,7 +28,7 @@ import com.z1makoff.sport.ui.strength.StrengthSessionScreen
 import com.z1makoff.sport.ui.running.RunningScreen
 
 @Composable
-fun SportNav(dao: SportDao, strength: StrengthDao) {
+fun SportNav(dao: SportDao, strength: StrengthDao, body: BodyDao) {
     val nav = rememberNavController()
     val idArg = listOf(navArgument("id") { type = NavType.LongType })
     val selectTab: (MainTab) -> Unit = { tab ->
@@ -47,7 +51,12 @@ fun SportNav(dao: SportDao, strength: StrengthDao) {
                 header = {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         ActiveSessionBanner(strength) { nav.navigate("strength-session/$it") }
-                        ActivityCalendarCard(dao, strength)
+                        TodayCheckInCard(
+                            body = body,
+                            onSelfie = { nav.navigate("selfie") },
+                            onOpenBody = { selectTab(MainTab.Body) },
+                        )
+                        ActivityCalendarCard(dao, strength, body)
                         StrengthDaysSection(strength) { nav.navigate("strength/$it") }
                     }
                 },
@@ -65,6 +74,7 @@ fun SportNav(dao: SportDao, strength: StrengthDao) {
         composable("strength-session/{id}", idArg) { entry ->
             StrengthSessionScreen(
                 dao = strength,
+                body = body,
                 sessionId = entry.arguments!!.getLong("id"),
                 onClose = { nav.popBackStack() },
             )
@@ -74,6 +84,18 @@ fun SportNav(dao: SportDao, strength: StrengthDao) {
         }
         composable("runs") {
             RunningScreen(dao = dao, bottomBar = { MainTabsBar(MainTab.Runs, selectTab) })
+        }
+        composable("body") {
+            BodyScreen(
+                body = body,
+                sport = dao,
+                strength = strength,
+                onSelfie = { nav.navigate("selfie") },
+                bottomBar = { MainTabsBar(MainTab.Body, selectTab) },
+            )
+        }
+        composable("selfie") {
+            SelfieCaptureScreen(body = body, onDone = { nav.popBackStack() })
         }
         composable("edit/{id}", idArg) { entry ->
             val id = entry.arguments!!.getLong("id")
