@@ -1,6 +1,7 @@
 package com.z1makoff.sport
 
 import android.app.Application
+import com.z1makoff.sport.health.WeightSync
 import com.z1makoff.sport.backup.Backup
 import com.z1makoff.sport.body.BodyDao
 import com.z1makoff.sport.body.BodyDatabase
@@ -14,9 +15,12 @@ class SportApp : Application() {
         super.onCreate()
         // Applies a pending restore before any database is opened, then schedules Drive sync.
         Backup.install(this)
+        WeightSync.install(this)
     }
 
     val dao: SportDao by lazy { SportDatabase.create(this).dao() }
     val strength: StrengthDao by lazy { StrengthDatabase.create(this).dao() }
-    val body: BodyDao by lazy { BodyDatabase.create(this).dao() }
+    val body: BodyDao by lazy {
+        BodyDatabase.create(this).dao().also { it.syncSession = { WeightSync.session(this) } }
+    }
 }

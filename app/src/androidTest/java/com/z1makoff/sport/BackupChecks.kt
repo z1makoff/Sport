@@ -17,12 +17,26 @@ import java.util.zip.ZipOutputStream
 
 /** Standalone emulator smoke test. Only touches disposable databases in cache. */
 class BackupChecks : Instrumentation() {
+    private var health = false
+    private var phase: String? = null
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
+        health = arguments?.getString("health") == "disposable-emulator"
+        phase = arguments?.getString("phase")
         start()
     }
 
     override fun onStart() {
+        if (health) {
+            val result = runCatching {
+                check(android.os.Build.HARDWARE in listOf("ranchu", "goldfish"))
+                runBlocking { checkWeightSync(targetContext.applicationContext as SportApp, phase) }
+            }
+            finish(if (result.isSuccess) -1 else 0, Bundle().apply {
+                putString("stream", result.exceptionOrNull()?.stackTraceToString() ?: "PASS: Health Connect weight sync")
+            })
+            return
+        }
         val root = java.nio.file.Files.createTempDirectory(targetContext.cacheDir.toPath(), "restore-check").toFile()
         val c = object : ContextWrapper(targetContext) {
             override fun getFilesDir() = File(root, "files").apply { mkdirs() }
@@ -31,6 +45,35 @@ class BackupChecks : Instrumentation() {
         }
         val result = runCatching {
             c.getDatabasePath("sport.db").parentFile!!.mkdirs()
+            val testPath = File(root, "migration.db").path
+            val first = BodyDatabase.create(c, testPath)
+            try {
+                runBlocking { first.dao().setWeight(java.time.LocalDate.of(2025, 1, 2), 73.0) }
+                first.openHelper.writableDatabase.apply {
+                    execSQL("DROP TABLE weight_queue")
+                    version = 1
+                }
+            } finally { first.close() }
+            val migrated = BodyDatabase.create(c, testPath)
+            try {
+                runBlocking {
+                    val body = migrated.dao()
+                    val day = java.time.LocalDate.of(2025, 1, 2)
+                    check(body.weightOn(day.toString())?.kg == 73.0)
+                    body.syncSession = { "test" }
+                    check(body.pending("test").isEmpty())
+                    body.setWeight(day, 74.0)
+                    val stale = body.pending("test").single()
+                    body.deleteWeight(day.toString())
+                    body.acknowledge(stale.token)
+                    check(body.pending("test").single().token != stale.token)
+                    check(body.pending("another-device").isEmpty())
+                }
+            } finally { migrated.close() }
+            val reopened = BodyDatabase.create(c, testPath)
+            try {
+                runBlocking { check(reopened.dao().pending("test").size == 1) }
+            } finally { reopened.close() }
             val dbs = listOf(
                 SportDatabase.create(c, c.getDatabasePath("sport.db").path),
                 StrengthDatabase.create(c, c.getDatabasePath("strength.db").path),

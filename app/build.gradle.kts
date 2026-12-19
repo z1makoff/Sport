@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "com.z1makoff.sport"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.z1makoff.sport"
@@ -48,6 +48,7 @@ android {
 }
 
 dependencies {
+    implementation("androidx.health.connect:connect-client:1.1.0")
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")

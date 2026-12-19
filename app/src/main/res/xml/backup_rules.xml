@@ -5,4 +5,5 @@
     <include domain="database" path="." />
     <include domain="sharedpref" path="." />
     <exclude domain="sharedpref" path="backup.xml" />
+    <exclude domain="sharedpref" path="health_sync.xml" />
 </full-backup-content>

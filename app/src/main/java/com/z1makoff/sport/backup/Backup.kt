@@ -91,6 +91,7 @@ object Backup {
 
     /** Call from Application.onCreate, before any database is opened. */
     fun install(app: Application) {
+        if (LocalData.hasPendingRestore(app)) com.z1makoff.sport.health.WeightSync.pauseForRestore(app)
         if (!LocalData.applyPendingRestore(app)) {
             prefs(app).edit().putBoolean("auto", false)
                 .putString("lastError", "Восстановление прервано. Исходные данные возвращены, автокопирование приостановлено.").commit()

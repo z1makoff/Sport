@@ -133,7 +133,12 @@ fun BodyScreen(
     val training30 = training.count { !it.isBefore(today.minusDays(29)) && !it.isAfter(today) }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Тело", fontWeight = FontWeight.Bold) }) },
+        topBar = {
+            TopAppBar(
+                title = { Text("Тело", fontWeight = FontWeight.Bold) },
+                actions = { com.z1makoff.sport.health.HealthAction(weights) },
+            )
+        },
         bottomBar = bottomBar,
     ) { pad ->
         LazyColumn(

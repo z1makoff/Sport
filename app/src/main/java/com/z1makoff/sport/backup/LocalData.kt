@@ -179,6 +179,10 @@ object LocalData {
         }
     }
 
+    fun hasPendingRestore(context: Context) = File(context.filesDir, STAGING).let {
+        File(it, "validated").exists() || File(it, "applying").exists()
+    }
+
     fun applyPendingRestore(context: Context): Boolean {
         val root = File(context.filesDir, STAGING)
         if (!root.exists()) return true
