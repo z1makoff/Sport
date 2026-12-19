@@ -13,6 +13,7 @@ android {
         applicationId = "com.z1makoff.sport"
         minSdk = 26
         targetSdk = 35
+        testInstrumentationRunner = "com.z1makoff.sport.BackupChecks"
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "0.1.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
     }

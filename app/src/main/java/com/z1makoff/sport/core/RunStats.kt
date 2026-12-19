@@ -31,10 +31,13 @@ fun formatKm(distanceM: Int): String {
     return if (km >= 10) "%.1f км".format(java.util.Locale.ROOT, km) else "%.2f км".format(java.util.Locale.ROOT, km)
 }
 
+fun editableKm(distanceM: Int): String =
+    java.math.BigDecimal.valueOf(distanceM.toLong(), 3).stripTrailingZeros().toPlainString()
+
 /** Parses kilometres like "5", "5.25" or "5,25" into metres. Null when it is not a positive distance. */
 fun parseKm(text: String): Int? {
     val km = text.trim().replace(',', '.').toDoubleOrNull() ?: return null
-    if (km <= 0 || km > 1000) return null
+    if (!km.isFinite() || km <= 0 || km > 1000) return null
     return (km * 1000).roundToLong().toInt().takeIf { it > 0 }
 }
 
@@ -83,12 +86,19 @@ fun paceRecordIds(runs: List<RunData>): Set<Long> {
         }.toSet()
 }
 
-/** Distance per calendar week (Monday first), oldest first, ending with the week containing [now]. */
+fun tomorrowStart(now: Long, tz: TimeZone = TimeZone.getDefault()): Long {
+    val zone = tz.toZoneId()
+    return java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate().plusDays(1)
+        .atStartOfDay(zone).toInstant().toEpochMilli()
+}
+
+/** Distance per calendar week (Monday first), oldest first, through today's local date. */
 fun weeklyDistanceM(runs: List<RunData>, now: Long, weeks: Int, tz: TimeZone = TimeZone.getDefault()): List<Long> {
     val starts = weekStarts(now, weeks, tz)
     val result = LongArray(weeks)
+    val tomorrow = tomorrowStart(now, tz)
     for (r in runs) {
-        // Older runs fall outside; anything after the last Monday counts for this week.
+        if (r.startedAt >= tomorrow) continue
         val i = starts.indexOfLast { r.startedAt >= it }
         if (i >= 0) result[i] += r.distanceM.toLong()
     }

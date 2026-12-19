@@ -53,7 +53,11 @@ data class DayExerciseEntity(
     @ColumnInfo(name = "weight_kg") val weightKg: Double?,
     /** Rest between sets in seconds; 0 = no rest timer. */
     @ColumnInfo(name = "rest_sec", defaultValue = "120") val restSec: Int = DEFAULT_REST_SEC,
+    @ColumnInfo(name = "weight_edited_at", defaultValue = "0") val weightEditedAt: Long = 0,
 )
+
+fun DayExerciseEntity.startWeight(previousStart: Long?, last: EntryEntity?): Double? =
+    if (last == null || previousStart == null || weightEditedAt > previousStart) weightKg else last.weightKg
 
 @Entity(
     tableName = "sessions",
@@ -200,7 +204,8 @@ abstract class StrengthDao {
     @Transaction
     open suspend fun startSession(dayId: Long, now: Long): Long {
         val plan = dayExercisesOnce(dayId)
-        val prev = previousSession(dayId, now, 0)?.let { entriesOnce(it.id) }.orEmpty()
+        val previous = previousSession(dayId, now, 0)
+        val prev = previous?.let { entriesOnce(it.id) }.orEmpty()
         val id = insertSession(SessionEntity(dayId = dayId, startedAt = now, bodyWeightKg = null, finished = false))
         insertEntries(plan.map { ex ->
             val last = prev.firstOrNull { it.name == ex.name }
@@ -210,7 +215,7 @@ abstract class StrengthDao {
                 name = ex.name,
                 targetReps = ex.targetReps,
                 sets = ex.sets,
-                weightKg = if (last != null) last.weightKg else ex.weightKg,
+                weightKg = ex.startWeight(previous?.startedAt, last),
                 reps = formatReps(List(ex.sets) { null }),
                 restSec = ex.restSec,
             )
@@ -233,9 +238,8 @@ abstract class StrengthDao {
             dayId
         }
         for (s in STRENGTH_SEED_HISTORY) {
-            val day = STRENGTH_SEED[s.dayIndex]
             val sid = insertSession(SessionEntity(dayId = dayIds[s.dayIndex], startedAt = s.millis(), bodyWeightKg = s.bodyWeightKg, finished = true))
-            insertEntries(day.exercises.mapIndexed { p, e ->
+            insertEntries(s.exercises.mapIndexed { p, e ->
                 EntryEntity(
                     sessionId = sid, position = p, name = e.name,
                     targetReps = e.targetReps, sets = e.sets, weightKg = e.weightKg, reps = s.reps[p], restSec = e.restSec,
@@ -247,13 +251,19 @@ abstract class StrengthDao {
 
 @Database(
     entities = [StrengthDayEntity::class, DayExerciseEntity::class, SessionEntity::class, EntryEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class StrengthDatabase : RoomDatabase() {
     abstract fun dao(): StrengthDao
 
     companion object {
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE day_exercises ADD COLUMN weight_edited_at INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         /** v2: per-exercise rest time and automatic session duration tracking. */
         private val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -264,9 +274,9 @@ abstract class StrengthDatabase : RoomDatabase() {
             }
         }
 
-        fun create(context: Context): StrengthDatabase =
-            Room.databaseBuilder(context, StrengthDatabase::class.java, "strength.db")
-                .addMigrations(MIGRATION_1_2)
+        fun create(context: Context, name: String = "strength.db"): StrengthDatabase =
+            Room.databaseBuilder(context, StrengthDatabase::class.java, name)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }

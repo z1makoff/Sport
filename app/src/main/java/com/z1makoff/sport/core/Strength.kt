@@ -104,6 +104,7 @@ data class SeedSession(
     val bodyWeightKg: Double?,
     /** Reps per exercise, same order as the day's exercises. */
     val reps: List<String>,
+    val exercises: List<SeedExercise> = STRENGTH_SEED[dayIndex].exercises,
 )
 
 /** ILJA's three days from the paper notebook. */
@@ -132,11 +133,12 @@ val STRENGTH_SEED: List<SeedDay> = listOf(
     SeedDay(
         "Push B", "Жим лёжа",
         listOf(
-            SeedExercise("Жим лёжа", 6, 4, 70.0, restSec = 180),
-            SeedExercise("Брусья", null, 3, 20.0, restSec = 120),
-            SeedExercise("Махи в стороны", null, 3, 8.0, restSec = 60),
+            SeedExercise("Жим лёжа", 6, 4, 80.0, restSec = 180),
+            SeedExercise("Брусья", null, 3, null, restSec = 120),
+            SeedExercise("Махи в стороны", null, 3, 10.0, restSec = 60),
             SeedExercise("Отжимания", null, 2, null, restSec = 90),
             SeedExercise("Подъём ног к перекладине", null, 3, null, restSec = 90),
+            SeedExercise("Подтягивания", 10, 3, null, restSec = 180),
         ),
     ),
 )
@@ -145,7 +147,16 @@ val STRENGTH_SEED: List<SeedDay> = listOf(
 val STRENGTH_SEED_HISTORY: List<SeedSession> = listOf(
     SeedSession(0, 2026, 8, 23, 79.0, listOf("8,8,8,5", "25,20,14", "12,12,10", "21,15", "15,10,10")),
     SeedSession(1, 2026, 8, 25, 80.0, listOf("7,7,7,6", "15,12,11", "10,8,8", "9,5,5", "8,8,8", "20,20")),
-    SeedSession(2, 2026, 9, 4, 82.0, listOf("7,7,7,7", "13,11,7", "12,12,12", "22,15", "13,12,12")),
+    // Keep the original notebook session independent of the updated Push B plan.
+    SeedSession(2, 2026, 9, 4, 82.0, listOf("7,7,7,7", "13,11,7", "12,12,12", "22,15", "13,12,12"),
+        exercises = listOf(
+            SeedExercise("Жим лёжа", 6, 4, 70.0, 180),
+            SeedExercise("Брусья", null, 3, 20.0, 120),
+            SeedExercise("Махи в стороны", null, 3, 8.0, 60),
+            SeedExercise("Отжимания", null, 2, null, 90),
+            SeedExercise("Подъём ног к перекладине", null, 3, null, 90),
+        )),
+    SeedSession(2, 2026, 12, 10, null, listOf("8,8,8,8", "12,10,10", "15,12,10", "20,14", "10,10,6", "12,10,7")),
 )
 
 fun SeedSession.millis(): Long = Calendar.getInstance().apply {

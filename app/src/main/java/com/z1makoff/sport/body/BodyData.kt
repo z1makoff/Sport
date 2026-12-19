@@ -107,8 +107,8 @@ abstract class BodyDatabase : RoomDatabase() {
     abstract fun dao(): BodyDao
 
     companion object {
-        fun create(context: Context): BodyDatabase =
-            Room.databaseBuilder(context, BodyDatabase::class.java, "body.db").build()
+        fun create(context: Context, name: String = "body.db"): BodyDatabase =
+            Room.databaseBuilder(context, BodyDatabase::class.java, name).build()
     }
 }
 

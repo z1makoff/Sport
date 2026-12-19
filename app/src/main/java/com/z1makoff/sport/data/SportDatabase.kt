@@ -34,8 +34,19 @@ abstract class SportDatabase : RoomDatabase() {
             }
         }
 
-        fun create(context: Context): SportDatabase =
-            Room.databaseBuilder(context, SportDatabase::class.java, "sport.db")
+        fun create(context: Context, name: String = "sport.db"): SportDatabase =
+            Room.databaseBuilder(context, SportDatabase::class.java, name)
+                .addCallback(object : RoomDatabase.Callback() {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(
+                            "INSERT INTO workouts(name, rounds, rest_sec, created_at) VALUES ('Pull ups', 3, 120, ?)",
+                            arrayOf(System.currentTimeMillis()),
+                        )
+                        db.execSQL(
+                            "INSERT INTO exercises(workout_id, position, name, reps) VALUES (last_insert_rowid(), 0, 'Latheral raise', '20')"
+                        )
+                    }
+                })
                 .addMigrations(MIGRATION_1_2)
                 .build()
     }

@@ -48,7 +48,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.z1makoff.sport.core.formatDelta
 import com.z1makoff.sport.core.formatTime
 import com.z1makoff.sport.core.goalMs
-import com.z1makoff.sport.core.parseTime
+import com.z1makoff.sport.core.editedTimeMs
 import com.z1makoff.sport.data.AttemptEntity
 import com.z1makoff.sport.data.SportDao
 import com.z1makoff.sport.ui.formatDateTime
@@ -161,6 +161,7 @@ fun DetailScreen(dao: SportDao, workoutId: Long, onStart: () -> Unit, onEdit: ()
             title = if (d is TimeDialog.Fix) "Исправить время" else "Добавить результат",
             initial = (d as? TimeDialog.Fix)?.attempt?.totalMs,
             canDelete = d is TimeDialog.Fix,
+            hasSplits = d is TimeDialog.Fix && d.attempt.splits.isNotBlank(),
             onDismiss = { dialog = null },
             onSave = { ms ->
                 scope.launch {
@@ -172,9 +173,11 @@ fun DetailScreen(dao: SportDao, workoutId: Long, onStart: () -> Unit, onEdit: ()
                             )
                         )
                         // Splits no longer match a hand-corrected total, so they are dropped.
-                        is TimeDialog.Fix -> dao.updateAttempt(
-                            d.attempt.copy(totalMs = ms, splits = if (ms == d.attempt.totalMs) d.attempt.splits else "", manual = true)
-                        )
+                        is TimeDialog.Fix -> {
+                            if (ms != d.attempt.totalMs) {
+                                dao.updateAttempt(d.attempt.copy(totalMs = ms, splits = "", manual = true))
+                            }
+                        }
                     }
                     dialog = null
                 }
@@ -226,16 +229,25 @@ private fun TimeEditDialog(
     title: String,
     initial: Long?,
     canDelete: Boolean,
+    hasSplits: Boolean,
     onDismiss: () -> Unit,
     onSave: (Long) -> Unit,
     onDelete: () -> Unit,
 ) {
     var min by remember { mutableStateOf(initial?.let { (it / 60_000).toString() } ?: "") }
     var sec by remember { mutableStateOf(initial?.let { ((it / 1000) % 60).toString() } ?: "") }
-    val parsed = parseTime("${min.ifBlank { "0" }}:${sec.ifBlank { "0" }.padStart(2, '0')}")
+    val parsed = editedTimeMs(initial, min, sec)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        title = {
+            Column {
+                Text(title)
+                if (hasSplits && parsed != null && parsed != initial) {
+                    Text("При изменении времени промежуточные отметки удалятся.",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
         text = {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(

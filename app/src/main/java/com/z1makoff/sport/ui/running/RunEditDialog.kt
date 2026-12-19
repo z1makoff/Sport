@@ -34,7 +34,9 @@ import com.z1makoff.sport.data.RunEntity
 import com.z1makoff.sport.ui.formatDay
 import com.z1makoff.sport.ui.theme.Behind
 import java.util.Calendar
-import java.util.Locale
+import java.time.LocalDate
+import androidx.compose.material3.SelectableDates
+import com.z1makoff.sport.core.editableKm
 import java.util.TimeZone
 
 /** Moves [base] to another calendar day, keeping its time of day. */
@@ -58,7 +60,7 @@ fun RunEditDialog(
     onDelete: () -> Unit,
 ) {
     var km by remember {
-        mutableStateOf(initial?.let { "%.2f".format(Locale.ROOT, it.distanceM / 1000.0).trimEnd('0').trimEnd('.') } ?: "")
+        mutableStateOf(initial?.let { editableKm(it.distanceM) } ?: "")
     }
     val d = initial?.durationMs?.div(1000)
     var h by remember { mutableStateOf(d?.let { (it / 3600).takeIf { x -> x > 0 }?.toString() } ?: "") }
@@ -70,10 +72,12 @@ fun RunEditDialog(
     val distanceM = parseKm(km)
     val secOk = (sec.toIntOrNull() ?: 0) < 60
     val minOk = h.isBlank() || (min.toIntOrNull() ?: 0) < 60
-    val durationMs = if (secOk && minOk) {
+    val enteredMs = if (secOk && minOk) {
         ((h.toLongOrNull() ?: 0) * 3600 + (min.toLongOrNull() ?: 0) * 60 + (sec.toLongOrNull() ?: 0)) * 1000
     } else 0L
-    val valid = distanceM != null && durationMs > 0
+    val durationMs = if (initial != null && enteredMs / 1000 == d) initial.durationMs else enteredMs
+    val future = startedAt > System.currentTimeMillis() && !sameDay(startedAt, daysAgo(0))
+    val valid = distanceM != null && durationMs > 0 && !future
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -81,7 +85,7 @@ fun RunEditDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
-                    value = km, onValueChange = { v -> km = v.filter { it.isDigit() || it == '.' || it == ',' }.take(6) },
+                    value = km, onValueChange = { v -> km = v.filter { it.isDigit() || it == '.' || it == ',' }.take(8) },
                     label = { Text("Дистанция, км") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                     isError = km.isNotBlank() && distanceM == null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -119,6 +123,7 @@ fun RunEditDialog(
                     FilterChip(!today && !yesterday, onClick = { picking = true },
                         label = { Text(if (!today && !yesterday) formatDay(startedAt) else "Дата…") })
                 }
+                if (future) Text("Выберите дату не позднее сегодняшней.", color = MaterialTheme.colorScheme.error)
                 if (valid) {
                     Text(
                         "${formatKm(distanceM!!)} · темп ${formatPace(paceMsPerKm(durationMs, distanceM))} · ${formatSpeed(speedKmh(durationMs, distanceM))}",
@@ -129,7 +134,9 @@ fun RunEditDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { if (valid) onSave(startedAt, durationMs, distanceM!!) }, enabled = valid) { Text("Сохранить") }
+            TextButton(onClick = {
+                if (valid) onSave(startedAt.coerceAtMost(System.currentTimeMillis()), durationMs, distanceM!!)
+            }, enabled = valid) { Text("Сохранить") }
         },
         dismissButton = {
             Row {
@@ -145,7 +152,15 @@ fun RunEditDialog(
         val utcInitial = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
             clear(); set(local.get(Calendar.YEAR), local.get(Calendar.MONTH), local.get(Calendar.DAY_OF_MONTH))
         }.timeInMillis
-        val state = rememberDatePickerState(initialSelectedDateMillis = utcInitial)
+        val todayUtc = LocalDate.now().toEpochDay() * 86_400_000L
+        val state = rememberDatePickerState(
+            initialSelectedDateMillis = minOf(utcInitial, todayUtc),
+            selectableDates = remember(todayUtc) {
+                object : SelectableDates {
+                    override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= todayUtc
+                }
+            },
+        )
         DatePickerDialog(
             onDismissRequest = { picking = false },
             confirmButton = {

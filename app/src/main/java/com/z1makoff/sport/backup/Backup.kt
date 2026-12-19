@@ -15,7 +15,9 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.z1makoff.sport.core.RemoteFile
-import com.z1makoff.sport.core.duplicateMedia
+import com.z1makoff.sport.core.mediaSha256
+import com.z1makoff.sport.core.driveName
+import com.z1makoff.sport.core.logicalMedia
 import com.z1makoff.sport.core.mediaToDownload
 import com.z1makoff.sport.core.mediaToUpload
 import com.z1makoff.sport.core.snapshotName
@@ -89,7 +91,10 @@ object Backup {
 
     /** Call from Application.onCreate, before any database is opened. */
     fun install(app: Application) {
-        LocalData.applyPendingRestore(app)
+        if (!LocalData.applyPendingRestore(app)) {
+            prefs(app).edit().putBoolean("auto", false)
+                .putString("lastError", "Восстановление прервано. Исходные данные возвращены, автокопирование приостановлено.").commit()
+        }
         load(app)
         schedule(app)
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
@@ -218,18 +223,30 @@ object Backup {
         val ok = withDrive(c) { d ->
             val (root, mediaId) = folders(c, d)
             val latest = sortedSnapshots(d.list(root)).firstOrNull()?.first ?: throw IOException("В Google Drive нет резервной копии")
-            val remoteMedia = d.list(mediaId)
-            val missing = mediaToDownload(remoteMedia, LocalData.listMedia(c))
-            missing.forEachIndexed { i, f ->
-                progress("Скачиваю фото и видео: ${i + 1} из ${missing.size}")
-                LocalData.mediaFile(c, f.name)?.let { d.download(f.id, it) }
-            }
-            progress("Скачиваю данные…")
             val zip = File(c.cacheDir, "backup-download.zip")
-            d.download(latest.id, zip)
-            val staged = zip.inputStream().use { LocalData.stageRestore(c, it) }
-            zip.delete()
-            if (!staged) throw IOException("Файл копии повреждён")
+            try {
+                d.download(latest, zip)
+                zip.inputStream().use { input ->
+                    LocalData.stageRestore(c, input) { expected, dir ->
+                        val remote = d.list(mediaId)
+                        val byName = (if (expected == null) remote else remote.map { it.logicalMedia() })
+                            .groupBy { it.name }
+                        val selected = expected?.map { m ->
+                            byName[m.path].orEmpty().firstOrNull { it.size == m.size && it.sha256 == m.sha256 }
+                                ?: throw IOException("В копии отсутствует нужная версия ${m.path}")
+                        } ?: byName.filterKeys { it.startsWith("files/selfies/") }.values.map {
+                            it.singleOrNull() ?: throw IOException("Неоднозначная версия старого видео")
+                        }
+                        val missing = mediaToDownload(selected, LocalData.listMedia(c)).toSet()
+                        selected.forEachIndexed { i, f ->
+                            val source = LocalData.mediaFile(c, f.name)
+                            val dest = File(dir, f.name)
+                            progress("Проверяю фото и видео: ${i + 1} из ${selected.size}")
+                            if (f in missing) d.download(f, dest) else source.copyTo(dest)
+                        }
+                    }
+                }
+            } finally { zip.delete() }
         }
         if (ok == null) return@launch
         prefs(c).edit().putBoolean("decided", true).putBoolean("auto", true).putString("lastHash", null)
@@ -292,32 +309,25 @@ object Backup {
         val done = withDrive(c) { d ->
             val (root, mediaId) = folders(c, d)
 
-            // 1. Databases and settings: a new snapshot only when something changed.
+            // Preserve old versions until no snapshot references them.
+            val media = LocalData.listMedia(c)
             val zip = File(c.cacheDir, "backup-upload.zip")
-            val hash = zip.outputStream().use { LocalData.writeDataZip(c, it) }
-            val snapshots = d.list(root)
-            if (hash != prefs(c).getString("lastHash", null) || sortedSnapshots(snapshots).isEmpty()) {
-                progress("Сохраняю данные…")
-                val name = snapshotName(System.currentTimeMillis())
-                val id = d.uploadFile(root, name, zip, "application/zip")
-                prefs(c).edit().putString("lastHash", hash).apply()
-                snapshotsToDelete(snapshots + RemoteFile(id, name, zip.length()))
-                    .forEach { d.delete(it.id) }
-            }
-            zip.delete()
-
-            // 2. Photos and videos: each file once.
-            val remote = d.list(mediaId)
-            val todo = mediaToUpload(LocalData.listMedia(c), remote)
-            val uploaded = HashSet<String>()
-            todo.forEachIndexed { i, m ->
-                progress("Загружаю фото и видео: ${i + 1} из ${todo.size}")
-                val f = LocalData.mediaFile(c, m.path) ?: return@forEachIndexed
-                if (f.exists()) uploaded += d.uploadFile(mediaId, m.path, f)
-            }
-            if (uploaded.isNotEmpty()) {
-                duplicateMedia(d.list(mediaId), uploaded).forEach { d.delete(it.id) }
-            }
+            try {
+                val hash = zip.outputStream().use { LocalData.writeDataZip(c, it, media = media) }
+                val todo = mediaToUpload(media, d.list(mediaId).map { it.logicalMedia() })
+                todo.forEachIndexed { i, m ->
+                    progress("Загружаю фото и видео: ${i + 1} из ${todo.size}")
+                    d.uploadFile(mediaId, m.driveName(), LocalData.mediaFile(c, m.path), expectedSha256 = m.sha256)
+                }
+                val snapshots = d.list(root)
+                if (hash != prefs(c).getString("lastHash", null) || sortedSnapshots(snapshots).isEmpty()) {
+                    progress("Сохраняю данные…")
+                    val name = snapshotName(System.currentTimeMillis())
+                    val id = d.uploadFile(root, name, zip, "application/zip", mediaSha256(zip))
+                    prefs(c).edit().putString("lastHash", hash).apply()
+                    snapshotsToDelete(snapshots + RemoteFile(id, name, zip.length())).forEach { d.delete(it.id) }
+                }
+            } finally { zip.delete() }
         }
         if (done != null) {
             prefs(c).edit().putLong("lastAt", System.currentTimeMillis())

@@ -57,6 +57,7 @@ import com.z1makoff.sport.core.speedKmh
 import com.z1makoff.sport.core.trend
 import com.z1makoff.sport.core.weekStarts
 import com.z1makoff.sport.core.weeklyDistanceM
+import com.z1makoff.sport.core.tomorrowStart
 import com.z1makoff.sport.data.RunEntity
 import com.z1makoff.sport.data.SportDao
 import com.z1makoff.sport.ui.formatDateTime
@@ -126,10 +127,11 @@ fun RunningScreen(dao: SportDao, bottomBar: @Composable () -> Unit) {
             }
             return@Scaffold
         }
-        val data = remember(list) { list.map { it.data() } }
+        // Keep legacy future dates editable in history but exclude them from all statistics.
+        val now = remember(list) { tomorrowStart(System.currentTimeMillis()) - 1 }
+        val data = remember(list, now) { list.filter { it.startedAt <= now }.map { it.data() } }
         val totals = remember(data) { runTotals(data) }
         val records = remember(data) { paceRecordIds(data) }
-        val now = remember(data) { System.currentTimeMillis() }
         LazyColumn(
             Modifier.fillMaxSize().padding(pad),
             contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp),

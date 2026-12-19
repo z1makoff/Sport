@@ -57,7 +57,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -77,7 +77,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.z1makoff.sport.audio.Cues
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.z1makoff.sport.core.defaultRepsForSet
 import com.z1makoff.sport.core.formatDuration
 import com.z1makoff.sport.core.formatKg
@@ -93,7 +96,8 @@ import com.z1makoff.sport.core.planLabel
 import com.z1makoff.sport.core.repsSummary
 import com.z1makoff.sport.core.sessionDurationMs
 import com.z1makoff.sport.core.stepReps
-import com.z1makoff.sport.service.TimerService
+import com.z1makoff.sport.service.RestCountdown
+import com.z1makoff.sport.service.RestTimerState
 import com.z1makoff.sport.strength.EntryEntity
 import com.z1makoff.sport.strength.SessionEntity
 import com.z1makoff.sport.strength.StrengthDao
@@ -116,15 +120,8 @@ private sealed interface SessionExerciseDialog {
     data class Edit(val index: Int, val ui: EntryUi) : SessionExerciseDialog
 }
 
-private data class RestTimerState(
-    val label: String,
-    val nextSetHint: String,
-    val totalSec: Int,
-    val endAtMs: Long,
-)
-
 private val QUICK_REST_PRESETS = listOf(60, 120, 180)
-private val REST_DONE_VIBRATION = longArrayOf(0, 300, 150, 300, 150, 450)
+
 
 /**
  * The gym screen: each exercise with its plan, weight, per-exercise rest countdown timer
@@ -135,7 +132,9 @@ private val REST_DONE_VIBRATION = longArrayOf(0, 300, 150, 300, 150, 450)
 fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onClose: () -> Unit) {
     val context = LocalContext.current
     val view = LocalView.current
-    val cues = remember(context) { Cues(context) }
+    var emptyDraft by remember { mutableStateOf(false) }
+    var closing by remember { mutableStateOf(false) }
+    val writes = remember { Mutex() }
 
     var session by remember { mutableStateOf<SessionEntity?>(null) }
     var dayName by remember { mutableStateOf("") }
@@ -149,22 +148,21 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     // Rest countdown timer between sets.
-    var restTimer by remember { mutableStateOf<RestTimerState?>(null) }
-    var restRemainingMs by remember { mutableLongStateOf(0L) }
-    var restDone by remember { mutableStateOf(false) }
-    var restVersion by remember { mutableIntStateOf(0) }
+    val activeRest by RestCountdown.state.collectAsState()
+    val restTimer = activeRest?.takeIf { it.sessionId == sessionId }
+    var restRemainingMs by remember(restTimer) {
+        mutableLongStateOf(restTimer?.remaining(System.currentTimeMillis()) ?: 0L)
+    }
+    val restDone = restTimer != null && restRemainingMs == 0L
     var pendingNotifAsked by remember { mutableStateOf(false) }
 
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     val scope = rememberCoroutineScope()
 
-    DisposableEffect(cues) {
-        onDispose {
-            view.keepScreenOn = false
-            TimerService.stop(context)
-            cues.release()
-        }
+    // Finish only after queued edits have reached Room, even on a rapid tap sequence.
+    fun write(action: suspend () -> Unit) {
+        if (!closing) scope.launch { writes.withLock { action() } }
     }
 
     val restActive = restTimer != null && !restDone
@@ -182,7 +180,6 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
                 dao.updateSession(s)
             }
         }
-        session = s
         bodyWeight = s.bodyWeightKg?.let { formatKg(it) } ?: ""
         items.clear()
         items.addAll(dao.entriesOnce(sessionId).map { it.toUi() })
@@ -190,6 +187,7 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
             previous = p to dao.entriesOnce(p.id).associateBy { it.name }
         }
         dayName = dao.dayOnce(s.dayId)?.name ?: ""
+        session = s
     }
 
     val isActive = session?.finished == false
@@ -200,29 +198,11 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
         }
     }
 
-    LaunchedEffect(restTimer, restVersion) {
+    LaunchedEffect(restTimer) {
         val timer = restTimer ?: return@LaunchedEffect
-        restDone = false
-        while (true) {
-            val left = (timer.endAtMs - System.currentTimeMillis()).coerceAtLeast(0L)
-            restRemainingMs = left
-            if (left == 0L) {
-                restDone = true
-                TimerService.stop(context)
-                TimerService.alertRestDone(
-                    context = context,
-                    title = "Отдых закончен",
-                    subtitle = "${timer.label} · ${timer.nextSetHint}",
-                )
-                cues.vibratePattern(REST_DONE_VIBRATION)
-                cues.beep(long = true)
-                cues.say("Отдых закончен")
-                delay(3000L)
-                restTimer = null
-                restDone = false
-                break
-            }
+        while (restRemainingMs > 0) {
             delay(200L)
+            restRemainingMs = timer.remaining(System.currentTimeMillis())
         }
     }
 
@@ -232,67 +212,52 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
             pendingNotifAsked = true
             notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
-        TimerService.clearRestAlert(context)
-        val end = System.currentTimeMillis() + restSec * 1000L
-        restDone = false
-        restRemainingMs = restSec * 1000L
-        restTimer = RestTimerState(
-            label = label,
-            nextSetHint = nextSetHint,
-            totalSec = restSec,
-            endAtMs = end,
-        )
-        restVersion++
-        TimerService.showCountdown(context, "Отдых · $label", nextSetHint, end)
+        RestCountdown.start(context, RestTimerState(
+            sessionId, label, nextSetHint, restSec, System.currentTimeMillis() + restSec * 1000L,
+        ))
     }
 
     fun adjustRest(deltaSec: Int) {
-        val current = restTimer ?: return
-        val now = System.currentTimeMillis()
-        val base = maxOf(current.endAtMs, now)
-        val newEnd = (base + deltaSec * 1000L).coerceAtLeast(now + 1000L)
-        val newTotal = maxOf(current.totalSec, ((newEnd - now) / 1000L).toInt())
-        restDone = false
-        restTimer = current.copy(endAtMs = newEnd, totalSec = newTotal)
-        restVersion++
-        TimerService.clearRestAlert(context)
-        TimerService.showCountdown(context, "Отдых · ${current.label}", current.nextSetHint, newEnd)
+        val timer = restTimer ?: return
+        RestCountdown.start(context, timer.adjusted(System.currentTimeMillis(), deltaSec))
     }
 
-    fun stopRest() {
-        restTimer = null
-        restRemainingMs = 0L
-        restDone = false
-        TimerService.stop(context)
-        TimerService.clearRestAlert(context)
-    }
+    fun stopRest() = RestCountdown.cancel(context, sessionId)
 
     fun finishWorkout() {
         val current = session ?: return
-        stopRest()
+        if (closing || emptyDraft || confirmDelete) return
+        closing = true
         scope.launch {
-            if (!current.finished) {
-                val finishNow = System.currentTimeMillis()
-                dao.updateSession(
-                    current.copy(
+            writes.withLock {
+                if (!current.finished) {
+                    if (dao.entriesOnce(sessionId).none { entry -> parseReps(entry.reps).any { it != null } }) {
+                        emptyDraft = true
+                        closing = false
+                        return@withLock
+                    }
+                    val finishNow = System.currentTimeMillis()
+                    dao.updateSession(current.copy(
                         finished = true,
                         finishedAt = finishNow,
                         durationMs = sessionDurationMs(current.startedAt, finishNow),
-                    )
-                )
+                    ))
+                }
+                stopRest()
+                onClose()
             }
-            onClose()
         }
     }
 
     fun change(index: Int, ui: EntryUi) {
+        if (closing) return
         val (ok, kg) = parseWeight(ui.weightText)
         val entry = ui.entry.copy(
             weightKg = if (ok) kg else ui.entry.weightKg,
             reps = formatReps(ui.reps.map { it.trim().toIntOrNull() }),
         )
         items[index] = ui.copy(entry = entry)
-        scope.launch { dao.updateEntry(entry) }
+        write { dao.updateEntry(entry) }
     }
 
     val doneSets = items.sumOf { ui -> ui.reps.count { it.isNotBlank() } }
@@ -337,7 +302,7 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
                 },
                 actions = {
                     if (s != null && !s.finished) {
-                        TextButton(onClick = { finishWorkout() }) {
+                        TextButton(enabled = !closing, onClick = { finishWorkout() }) {
                             Text("Завершить", fontWeight = FontWeight.SemiBold)
                         }
                     }
@@ -379,7 +344,7 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
                                 if (ok) {
                                     val upd = s.copy(bodyWeightKg = kg)
                                     session = upd
-                                    scope.launch {
+                                    write {
                                         dao.updateSession(upd)
                                         // The same number goes to the weight log and its chart.
                                         if (kg != null && kg >= 20.0) body.setWeight(sessionDate(s.startedAt), kg)
@@ -427,6 +392,7 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
                 }
                 item {
                     Button(
+                        enabled = !closing,
                         onClick = { finishWorkout() },
                         modifier = Modifier.fillMaxWidth().height(56.dp),
                     ) {
@@ -440,19 +406,38 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
         }
     }
 
-    if (confirmDelete) {
+    if (confirmDelete || emptyDraft) {
+        fun dismiss() {
+            confirmDelete = false
+            emptyDraft = false
+        }
         AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Удалить тренировку?") },
-            text = { Text("Все записанные подходы этого дня пропадут.") },
+            onDismissRequest = { dismiss() },
+            title = { Text(if (emptyDraft) "Нет записанных подходов" else "Удалить тренировку?") },
+            text = { Text(if (emptyDraft) "Запишите хотя бы один подход или удалите черновик."
+                          else "Все записанные подходы этого дня пропадут.") },
             confirmButton = {
-                TextButton(onClick = {
-                    confirmDelete = false
-                    stopRest()
-                    scope.launch { dao.deleteSession(sessionId); onClose() }
-                }) { Text("Удалить") }
+                if (emptyDraft) {
+                    TextButton(onClick = { dismiss() }) { Text("Продолжить") }
+                } else {
+                    TextButton(onClick = {
+                        if (!closing) {
+                            closing = true
+                            dismiss()
+                            stopRest()
+                            scope.launch { writes.withLock { dao.deleteSession(sessionId) }; onClose() }
+                        }
+                    }) { Text("Удалить") }
+                }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Отмена") } },
+            dismissButton = {
+                TextButton(onClick = {
+                    if (emptyDraft) {
+                        emptyDraft = false
+                        confirmDelete = true
+                    } else dismiss()
+                }) { Text(if (emptyDraft) "Удалить черновик" else "Отмена") }
+            },
         )
     }
 
@@ -464,7 +449,7 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
                 onDismiss = { exerciseDialog = null },
                 onSave = { form ->
                     exerciseDialog = null
-                    scope.launch {
+                    write {
                         val pos = (items.maxOfOrNull { it.entry.position } ?: -1) + 1
                         val fresh = EntryEntity(
                             sessionId = sessionId,
@@ -509,13 +494,13 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
                         weightText = form.weightKg?.let { formatKg(it) } ?: "",
                         reps = currentReps,
                     )
-                    scope.launch { dao.updateEntry(updatedEntry) }
+                    write { dao.updateEntry(updatedEntry) }
                 },
                 onDelete = {
                     exerciseDialog = null
                     val idToDelete = dlg.ui.entry.id
                     items.removeAt(dlg.index)
-                    scope.launch { dao.deleteEntry(idToDelete) }
+                    write { dao.deleteEntry(idToDelete) }
                 },
             )
         }
@@ -817,7 +802,7 @@ private fun SetStepperRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            "Подход $setNumber",
+            if (done) "Подход $setNumber\nЗаписано" else "Подход $setNumber",
             modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = if (done) FontWeight.SemiBold else FontWeight.Normal,
@@ -859,12 +844,13 @@ private fun SetStepperRow(
                 .clickable(onClick = onToggleDone),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                Icons.Default.Check,
-                contentDescription = if (done) "Снять отметку" else "Записать подход",
-                tint = if (done) Color(0xFF042111) else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
+            if (done) {
+                Text("↶", fontSize = 22.sp, color = Color(0xFF042111),
+                    modifier = Modifier.semantics { contentDescription = "Отменить запись подхода" })
+            } else {
+                Icon(Icons.Default.Check, contentDescription = "Записать подход",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+            }
         }
     }
 }

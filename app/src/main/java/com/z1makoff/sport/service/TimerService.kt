@@ -120,6 +120,8 @@ class TimerService : Service() {
         private const val EXTRA_END_AT = "end_at"
 
         fun show(context: Context, title: String, elapsedMs: Long, running: Boolean) {
+            // The stopwatch takes ownership of this service and its single notification.
+            RestCountdown.cancel(context)
             val i = Intent(context, TimerService::class.java)
                 .putExtra(EXTRA_TITLE, title)
                 .putExtra(EXTRA_ELAPSED, elapsedMs)
