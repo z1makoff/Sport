@@ -104,43 +104,58 @@ data class SeedSession(
     val bodyWeightKg: Double?,
     /** Reps per exercise, same order as the day's exercises. */
     val reps: List<String>,
-    val exercises: List<SeedExercise> = STRENGTH_SEED[dayIndex].exercises,
+    val exercises: List<SeedExercise> = legacyPlans[dayIndex].exercises,
 )
 
-/** ILJA's three days from the paper notebook. */
-val STRENGTH_SEED: List<SeedDay> = listOf(
+val LEG_DAY = SeedDay("Leg Day", "Squats and Deadlifts", listOf(
+    SeedExercise("Squats", 10, 4, 70.0),
+    SeedExercise("Split Squats", 6, 3, 45.0),
+    SeedExercise("Deadlifts", 10, 4, 75.0),
+))
+
+private val legacyPlans: List<SeedDay> = listOf(
     SeedDay(
-        "Push A", "Наклонная скамья",
+        "Push Day", "Incline Bench Press",
         listOf(
-            SeedExercise("Жим на наклонной скамье", 6, 4, 70.0, restSec = 180),
-            SeedExercise("Брусья", null, 3, null, restSec = 120),
-            SeedExercise("Махи в стороны", null, 3, 8.0, restSec = 60),
-            SeedExercise("Отжимания", null, 2, null, restSec = 90),
-            SeedExercise("Подъём ног к перекладине", null, 3, null, restSec = 90),
+            SeedExercise("Incline Bench Press", 6, 4, 70.0, restSec = 180),
+            SeedExercise("Dips", null, 3, null, restSec = 120),
+            SeedExercise("Lateral Raises", null, 3, 8.0, restSec = 60),
+            SeedExercise("Push-Ups", null, 2, null, restSec = 90),
+            SeedExercise("Toes to Bar", null, 3, null, restSec = 90),
         ),
     ),
     SeedDay(
-        "Pull", "Спина и бицепс",
+        "Pull Day", "Back and Biceps",
         listOf(
-            SeedExercise("Подтягивания", 6, 4, 20.0, restSec = 180),
-            SeedExercise("Махи в стороны", null, 3, 8.0, restSec = 60),
-            SeedExercise("Тяга в наклоне", 8, 3, 60.0, restSec = 120),
-            SeedExercise("Подтягивания обратным хватом", null, 3, null, restSec = 120),
-            SeedExercise("Жим стоя", 6, 3, 55.0, restSec = 180),
-            SeedExercise("Молотки", 12, 3, 10.0, restSec = 60),
+            SeedExercise("Pull-Ups", 6, 4, 20.0, restSec = 180),
+            SeedExercise("Lateral Raises", null, 3, 8.0, restSec = 60),
+            SeedExercise("Bent-Over Rows", 8, 3, 60.0, restSec = 120),
+            SeedExercise("Chin-Ups", null, 3, null, restSec = 120),
+            SeedExercise("Overhead Press", 6, 3, 55.0, restSec = 180),
+            SeedExercise("Hammer Curls", 12, 3, 10.0, restSec = 60),
         ),
     ),
     SeedDay(
-        "Push B", "Жим лёжа",
+        "Push Day", "Bench Press",
         listOf(
-            SeedExercise("Жим лёжа", 6, 4, 80.0, restSec = 180),
-            SeedExercise("Брусья", null, 3, null, restSec = 120),
-            SeedExercise("Махи в стороны", null, 3, 10.0, restSec = 60),
-            SeedExercise("Отжимания", null, 2, null, restSec = 90),
-            SeedExercise("Подъём ног к перекладине", null, 3, null, restSec = 90),
-            SeedExercise("Подтягивания", 10, 3, null, restSec = 180),
+            SeedExercise("Bench Press", 6, 4, 80.0, restSec = 180),
+            SeedExercise("Dips", null, 3, null, restSec = 120),
+            SeedExercise("Lateral Raises", null, 3, 10.0, restSec = 60),
+            SeedExercise("Push-Ups", null, 2, null, restSec = 90),
+            SeedExercise("Toes to Bar", null, 3, null, restSec = 90),
+            SeedExercise("Pull-Ups", 10, 3, null, restSec = 180),
         ),
     ),
+)
+
+val STRENGTH_SEED = listOf(
+    legacyPlans[0].copy(exercises = legacyPlans[0].exercises.map {
+        if (it.name == "Dips") it.copy(weightKg = 20.0) else it
+    }),
+    legacyPlans[1].copy(exercises = legacyPlans[1].exercises.map {
+        if (it.name == "Pull-Ups") it.copy(targetReps = 7) else it
+    }),
+    LEG_DAY,
 )
 
 /** ILJA's column from the notebook (days 214–216), so "last time" is filled from day one. */
@@ -150,11 +165,11 @@ val STRENGTH_SEED_HISTORY: List<SeedSession> = listOf(
     // Keep the original notebook session independent of the updated Push B plan.
     SeedSession(2, 2026, 9, 4, 82.0, listOf("7,7,7,7", "13,11,7", "12,12,12", "22,15", "13,12,12"),
         exercises = listOf(
-            SeedExercise("Жим лёжа", 6, 4, 70.0, 180),
-            SeedExercise("Брусья", null, 3, 20.0, 120),
-            SeedExercise("Махи в стороны", null, 3, 8.0, 60),
-            SeedExercise("Отжимания", null, 2, null, 90),
-            SeedExercise("Подъём ног к перекладине", null, 3, null, 90),
+            SeedExercise("Bench Press", 6, 4, 70.0, 180),
+            SeedExercise("Dips", null, 3, 20.0, 120),
+            SeedExercise("Lateral Raises", null, 3, 8.0, 60),
+            SeedExercise("Push-Ups", null, 2, null, 90),
+            SeedExercise("Toes to Bar", null, 3, null, 90),
         )),
     SeedSession(2, 2026, 12, 10, null, listOf("8,8,8,8", "12,10,10", "15,12,10", "20,14", "10,10,6", "12,10,7")),
 )

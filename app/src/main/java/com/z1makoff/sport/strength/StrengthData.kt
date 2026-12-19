@@ -233,12 +233,13 @@ abstract class StrengthDao {
                 DayExerciseEntity(
                     dayId = dayId, position = p, name = e.name,
                     targetReps = e.targetReps, sets = e.sets, weightKg = e.weightKg, restSec = e.restSec,
+                    weightEditedAt = System.currentTimeMillis(),
                 )
             })
             dayId
         }
         for (s in STRENGTH_SEED_HISTORY) {
-            val sid = insertSession(SessionEntity(dayId = dayIds[s.dayIndex], startedAt = s.millis(), bodyWeightKg = s.bodyWeightKg, finished = true))
+            val sid = insertSession(SessionEntity(dayId = dayIds[if (s.dayIndex == 2) 0 else s.dayIndex], startedAt = s.millis(), bodyWeightKg = s.bodyWeightKg, finished = true))
             insertEntries(s.exercises.mapIndexed { p, e ->
                 EntryEntity(
                     sessionId = sid, position = p, name = e.name,
@@ -251,13 +252,52 @@ abstract class StrengthDao {
 
 @Database(
     entities = [StrengthDayEntity::class, DayExerciseEntity::class, SessionEntity::class, EntryEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class StrengthDatabase : RoomDatabase() {
     abstract fun dao(): StrengthDao
 
     companion object {
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val names = mapOf(
+                    "Жим на наклонной скамье" to "Incline Bench Press",
+                    "Брусья" to "Dips",
+                    "Махи в стороны" to "Lateral Raises",
+                    "Отжимания" to "Push-Ups",
+                    "Подъём ног к перекладине" to "Toes to Bar",
+                    "Подтягивания" to "Pull-Ups",
+                    "Тяга в наклоне" to "Bent-Over Rows",
+                    "Подтягивания обратным хватом" to "Chin-Ups",
+                    "Жим стоя" to "Overhead Press",
+                    "Молотки" to "Hammer Curls",
+                    "Жим лёжа" to "Bench Press",
+                )
+                for ((old, name) in names) {
+                    db.execSQL("UPDATE day_exercises SET name=? WHERE name=?", arrayOf(name, old))
+                    db.execSQL("UPDATE entries SET name=? WHERE name=?", arrayOf(name, old))
+                }
+                // Only replace the original three templates. Leave custom plans and drafts alone.
+                val original = db.query("SELECT name FROM days WHERE id IN (1,2,3) ORDER BY id").use {
+                    buildList { while (it.moveToNext()) add(it.getString(0)) }
+                }
+                if (original != listOf("Push A", "Pull", "Push B")) return
+                if (db.query("SELECT 1 FROM sessions WHERE finished=0 AND day_id IN (1,2,3)").use { it.moveToFirst() }) return
+                // Preserve both types of bench press in Push history before reusing day 3 for legs.
+                db.execSQL("UPDATE sessions SET day_id=1 WHERE day_id=3")
+                db.execSQL("DELETE FROM day_exercises WHERE day_id IN (1,2,3)")
+                val now = System.currentTimeMillis()
+                STRENGTH_SEED.forEachIndexed { index, day ->
+                    val id = index + 1
+                    db.execSQL("UPDATE days SET name=?, note=?, position=? WHERE id=?", arrayOf(day.name, day.note, index, id))
+                    day.exercises.forEachIndexed { i, e ->
+                        db.execSQL("INSERT INTO day_exercises(day_id,position,name,target_reps,sets,weight_kg,rest_sec,weight_edited_at) VALUES (?,?,?,?,?,?,?,?)",
+                            arrayOf(id, i, e.name, e.targetReps, e.sets, e.weightKg, e.restSec, now))
+                    }
+                }
+            }
+        }
         private val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE day_exercises ADD COLUMN weight_edited_at INTEGER NOT NULL DEFAULT 0")
@@ -276,7 +316,7 @@ abstract class StrengthDatabase : RoomDatabase() {
 
         fun create(context: Context, name: String = "strength.db"): StrengthDatabase =
             Room.databaseBuilder(context, StrengthDatabase::class.java, name)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
     }
 }

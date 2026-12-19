@@ -46,6 +46,32 @@ class BackupChecks : Instrumentation() {
         val result = runCatching {
             c.getDatabasePath("sport.db").parentFile!!.mkdirs()
             val testPath = File(root, "migration.db").path
+            val strengthPath = File(root, "strength-check.db").path
+            val previous = StrengthDatabase.create(c, strengthPath)
+            try {
+                runBlocking { previous.dao().seedIfEmpty() }
+                previous.openHelper.writableDatabase.apply {
+                    execSQL("UPDATE days SET name='Pull' WHERE id=2")
+                    execSQL("UPDATE days SET name='Push B' WHERE id=3")
+                    execSQL("UPDATE sessions SET day_id=3 WHERE id=3")
+                    execSQL("UPDATE days SET name='Push A', note='Наклонная скамья' WHERE id=1")
+                    execSQL("UPDATE day_exercises SET name='Брусья', weight_kg=17.5 WHERE day_id=1 AND position=1")
+                    execSQL("UPDATE entries SET name='Брусья' WHERE position=1 AND session_id=1")
+                    version = 3
+                }
+            } finally { previous.close() }
+            val upgraded = StrengthDatabase.create(c, strengthPath)
+            try {
+                runBlocking {
+                    val dao = upgraded.dao()
+                    check(dao.dayOnce(1)?.name == "Push Day")
+                    check(dao.dayExercisesOnce(1)[1].let { it.name == "Dips" && it.weightKg == 20.0 })
+                    check(dao.entriesOnce(1)[1].name == "Dips")
+                    check(dao.dayCount() == 3)
+                    check(dao.sessionOnce(3)?.dayId == 1L)
+                    check(dao.dayExercisesOnce(3).first().name == "Squats")
+                }
+            } finally { upgraded.close() }
             val first = BodyDatabase.create(c, testPath)
             try {
                 runBlocking { first.dao().setWeight(java.time.LocalDate.of(2025, 1, 2), 73.0) }
