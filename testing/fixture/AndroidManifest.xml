@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="sport.fixture">
+    <uses-sdk android:minSdkVersion="35" android:targetSdkVersion="35"/>
+    <uses-permission android:name="android.permission.health.WRITE_EXERCISE"/>
+    <uses-permission android:name="android.permission.health.WRITE_HEART_RATE"/>
+    <application android:label="Sport test source">
+        <activity android:name=".Source" android:exported="true"/>
+    </application>
+</manifest>

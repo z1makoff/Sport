@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -67,6 +69,7 @@ fun RunEditDialog(
     var min by remember { mutableStateOf(d?.let { ((it % 3600) / 60).toString() } ?: "") }
     var sec by remember { mutableStateOf(d?.let { (it % 60).toString() } ?: "") }
     var startedAt by remember { mutableStateOf(initial?.startedAt ?: System.currentTimeMillis()) }
+    var explicitTime by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
 
     val distanceM = parseKm(km)
@@ -76,14 +79,16 @@ fun RunEditDialog(
         ((h.toLongOrNull() ?: 0) * 3600 + (min.toLongOrNull() ?: 0) * 60 + (sec.toLongOrNull() ?: 0)) * 1000
     } else 0L
     val durationMs = if (initial != null && enteredMs / 1000 == d) initial.durationMs else enteredMs
-    val future = startedAt > System.currentTimeMillis() && !sameDay(startedAt, daysAgo(0))
+    val now = System.currentTimeMillis()
+    val start = if (initial == null && !explicitTime) minOf(startedAt, now-durationMs) else startedAt
+    val future = startedAt > now || (explicitTime && start + durationMs > now)
     val valid = distanceM != null && durationMs > 0 && !future
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) "Новая пробежка" else "Пробежка") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = km, onValueChange = { v -> km = v.filter { it.isDigit() || it == '.' || it == ',' }.take(8) },
                     label = { Text("Дистанция, км") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
@@ -123,7 +128,8 @@ fun RunEditDialog(
                     FilterChip(!today && !yesterday, onClick = { picking = true },
                         label = { Text(if (!today && !yesterday) formatDay(startedAt) else "Дата…") })
                 }
-                if (future) Text("Выберите дату не позднее сегодняшней.", color = MaterialTheme.colorScheme.error)
+                com.z1makoff.sport.ui.WorkoutStart(start) { startedAt=it; explicitTime=true }
+                if (future) Text("Проверьте время начала и окончания пробежки.", color = MaterialTheme.colorScheme.error)
                 if (valid) {
                     Text(
                         "${formatKm(distanceM!!)} · темп ${formatPace(paceMsPerKm(durationMs, distanceM))} · ${formatSpeed(speedKmh(durationMs, distanceM))}",
@@ -135,7 +141,7 @@ fun RunEditDialog(
         },
         confirmButton = {
             TextButton(onClick = {
-                if (valid) onSave(startedAt.coerceAtMost(System.currentTimeMillis()), durationMs, distanceM!!)
+                if (valid) onSave(start, durationMs, distanceM!!)
             }, enabled = valid) { Text("Сохранить") }
         },
         dismissButton = {

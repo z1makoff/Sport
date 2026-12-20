@@ -29,7 +29,7 @@ import java.time.LocalDate
 import java.text.DateFormat
 import java.util.Date
 
-private const val policy = "Sport App передаёт в Health Connect вес и время вручную или при включённой автосинхронизации. Для прошлых дат без времени измерения используется полдень. Другие приложения, включая Google Health, могут читать эти данные с вашего разрешения. Отозвать доступ и удалить записи можно в Health Connect."
+internal const val policy = "Sport App записывает только выбранные категории в Health Connect. Вес, названия блюд, калории, тренировки, повторы и дистанции доступны другим приложениям с вашим разрешением. Для сопоставления тренировок читаются время, тип и источник. Статистика использует выбранные показатели Health Connect. Маршрут запрашивается отдельно. Фотографии, видео и заметки не передаются. Доступ и удаление данных доступны в настройках Health Connect."
 
 class HealthPrivacyActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -49,9 +49,9 @@ class HealthPrivacyActivity : ComponentActivity() {
 }
 
 @Composable
-fun HealthAction(weights: List<WeightEntity>) {
+internal fun WeightAction(weights: List<WeightEntity>) {
     var open by rememberSaveable { mutableStateOf(false) }
-    TextButton(onClick = { open = true }) { Text("Google Health") }
+    OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) { Text(if (WeightSync.status.collectAsState().value.enabled) "Вес · автоотправка включена" else "Вес · передать или настроить") }
     if (!open) return
     val context = LocalContext.current
     val app = context.applicationContext as SportApp
@@ -113,7 +113,7 @@ fun HealthAction(weights: List<WeightEntity>) {
     }
     AlertDialog(
         onDismissRequest = { if (!busy) open = false },
-        title = { Text("Google Health") },
+        title = { Text("Вес") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (sync.enabled || granted) {
@@ -167,7 +167,17 @@ fun HealthAction(weights: List<WeightEntity>) {
                     HealthConnectClient.SDK_AVAILABLE -> {
                         Text("В Google Health подключите Health Connect и разрешите чтение веса.")
                         if (entry != null) {
-                            Text("${entry.date} · ${entry.kg} кг", style = MaterialTheme.typography.titleMedium)
+                            var pick by remember { mutableStateOf(false) }
+                            TextButton(onClick = { pick = true }) { Text("${entry.date} · ${entry.kg} кг ▾") }
+                            if (pick) AlertDialog(onDismissRequest = { pick = false }, title = { Text("Выбрать запись") },
+                                text = { androidx.compose.foundation.lazy.LazyColumn {
+                                    items(weights.size) { i ->
+                                        TextButton(onClick = { date = weights[i].date; pick = false; message = "" }) {
+                                            Text("${weights[i].date} · ${weights[i].kg} кг")
+                                        }
+                                    }
+                                } }, confirmButton = { TextButton(onClick = { pick = false }) { Text("Закрыть") } })
+
                             Row {
                                 TextButton(enabled = !busy && index < weights.lastIndex, onClick = {
                                     date = weights[index + 1].date
@@ -180,7 +190,7 @@ fun HealthAction(weights: List<WeightEntity>) {
                             }
                         } else Text("Сначала добавьте вес в разделе «Тело».")
                         if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.primary)
-                        Text(policy, style = MaterialTheme.typography.bodySmall)
+                        Text("Для записи за прошлый день без времени измерения используем полдень.", style = MaterialTheme.typography.bodySmall)
                         TextButton(onClick = {
                             launchExternal(Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS))
                         }) { Text("Управление доступом") }

@@ -147,6 +147,7 @@ fun BodyScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item { TodayCheckInCard(body, onSelfie) }
+            item { com.z1makoff.sport.health.InsightPanel(meals, weights) }
 
             // ---------- Weight ----------
             item {

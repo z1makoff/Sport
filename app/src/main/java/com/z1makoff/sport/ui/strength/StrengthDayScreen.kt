@@ -204,6 +204,8 @@ fun StrengthDayScreen(dao: StrengthDao, dayId: Long, onOpenSession: (Long) -> Un
             }
             items(sessions, key = { it.id }) { s ->
                 SessionCard(s, entries[s.id].orEmpty()) { onOpenSession(s.id) }
+                com.z1makoff.sport.health.SessionLink(s.startedAt, s.durationMs ?: s.finishedAt?.minus(s.startedAt) ?: 0L,
+                    entries[s.id].orEmpty().flatMap { com.z1makoff.sport.health.SetMarks.ends(it.setTimes) })
             }
         }
     }

@@ -34,6 +34,7 @@ internal object WeightSync {
     fun session(c: Context) = prefs(c).getString("session", null)
 
     fun pauseForRestore(c: Context) {
+        ActivitySync.pauseForRestore(c)
         prefs(c).edit().remove("session").remove("last").remove("error").commit()
     }
 

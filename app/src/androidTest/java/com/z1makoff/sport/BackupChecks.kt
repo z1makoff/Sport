@@ -30,10 +30,17 @@ class BackupChecks : Instrumentation() {
         if (health) {
             val result = runCatching {
                 check(android.os.Build.HARDWARE in listOf("ranchu", "goldfish"))
-                runBlocking { checkWeightSync(targetContext.applicationContext as SportApp, phase) }
+                runBlocking {
+                    val app = targetContext.applicationContext as SportApp
+                    when (phase) {
+                        "activities" -> checkActivities(app)
+                        "external" -> checkExternal(app)
+                        else -> checkWeightSync(app,phase)
+                    }
+                }
             }
             finish(if (result.isSuccess) -1 else 0, Bundle().apply {
-                putString("stream", result.exceptionOrNull()?.stackTraceToString() ?: "PASS: Health Connect weight sync")
+                putString("stream", result.exceptionOrNull()?.stackTraceToString() ?: "PASS: Health Connect ${phase ?: "weight sync"}")
             })
             return
         }
@@ -54,6 +61,7 @@ class BackupChecks : Instrumentation() {
                     execSQL("UPDATE days SET name='Pull' WHERE id=2")
                     execSQL("UPDATE days SET name='Push B' WHERE id=3")
                     execSQL("UPDATE sessions SET day_id=3 WHERE id=3")
+                    execSQL("ALTER TABLE entries DROP COLUMN set_times")
                     execSQL("UPDATE days SET name='Push A', note='Наклонная скамья' WHERE id=1")
                     execSQL("UPDATE day_exercises SET name='Брусья', weight_kg=17.5 WHERE day_id=1 AND position=1")
                     execSQL("UPDATE entries SET name='Брусья' WHERE position=1 AND session_id=1")

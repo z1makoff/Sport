@@ -18,7 +18,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Card
@@ -63,7 +62,6 @@ import com.z1makoff.sport.core.formatKg
 import com.z1makoff.sport.data.SportDao
 import com.z1makoff.sport.strength.StrengthDao
 import com.z1makoff.sport.ui.theme.Ahead
-import com.z1makoff.sport.ui.theme.Behind
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -304,11 +302,6 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao, bodyDao: 
                                 style = MaterialTheme.typography.labelLarge,
                                 color = Ahead,
                             )
-                            dayRecords.isEmpty() && day.isBefore(today) -> Text(
-                                "Пропущен",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Behind,
-                            )
                             dayRecords.isEmpty() -> Text(
                                 "Нет записей",
                                 style = MaterialTheme.typography.labelMedium,
@@ -396,8 +389,7 @@ private fun SummaryStatsRow(doneCount: Int, missedCount: Int, totalMs: Long) {
             Text("$doneCount", style = MaterialTheme.typography.labelMedium, color = Ahead)
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            Icon(Icons.Default.Close, contentDescription = null, tint = Behind, modifier = Modifier.size(14.dp))
-            Text("$missedCount", style = MaterialTheme.typography.labelMedium, color = Behind)
+            Text("Без тренировок · $missedCount", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (totalMs > 0L) {
             Text(
@@ -419,7 +411,7 @@ private fun CalendarCellView(
     val shape = RoundedCornerShape(8.dp)
     val bg = when (cell.status) {
         ActivityDayStatus.DONE -> Ahead.copy(alpha = if (selected) 0.28f else 0.14f)
-        ActivityDayStatus.MISSED -> Behind.copy(alpha = if (selected) 0.24f else 0.12f)
+        ActivityDayStatus.MISSED -> if (selected) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainerHigh
         ActivityDayStatus.TODAY_PENDING, ActivityDayStatus.FUTURE ->
             if (selected) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent
     }
@@ -455,12 +447,8 @@ private fun CalendarCellView(
                 tint = Ahead,
                 modifier = Modifier.size(16.dp),
             )
-            ActivityDayStatus.MISSED -> Icon(
-                Icons.Default.Close,
-                contentDescription = "Пропущен",
-                tint = Behind,
-                modifier = Modifier.size(16.dp),
-            )
+            ActivityDayStatus.MISSED -> Text("–", style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.height(16.dp))
             ActivityDayStatus.TODAY_PENDING, ActivityDayStatus.FUTURE -> Spacer(Modifier.height(16.dp))
         }
     }

@@ -91,6 +91,7 @@ data class EntryEntity(
     @ColumnInfo(name = "weight_kg") val weightKg: Double?,
     /** "8,8,8,5"; empty slots for sets not done. */
     val reps: String,
+    @ColumnInfo(name = "set_times", defaultValue = "''") val setTimes: String = "",
     @ColumnInfo(name = "rest_sec", defaultValue = "120") val restSec: Int = DEFAULT_REST_SEC,
 )
 
@@ -152,6 +153,9 @@ abstract class StrengthDao {
     @Query("SELECT * FROM sessions WHERE id = :id") abstract suspend fun sessionOnce(id: Long): SessionEntity?
     @Query("SELECT * FROM entries WHERE session_id = :sessionId ORDER BY position")
     abstract suspend fun entriesOnce(sessionId: Long): List<EntryEntity>
+
+    @Query("SELECT e.* FROM entries e JOIN sessions s ON s.id=e.session_id WHERE s.finished=1")
+    abstract suspend fun completedEntries(): List<EntryEntity>
 
     /** The finished session of the same day just before this one, for "last time" numbers. */
     @Query(
@@ -252,13 +256,18 @@ abstract class StrengthDao {
 
 @Database(
     entities = [StrengthDayEntity::class, DayExerciseEntity::class, SessionEntity::class, EntryEntity::class],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class StrengthDatabase : RoomDatabase() {
     abstract fun dao(): StrengthDao
 
     companion object {
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE entries ADD COLUMN set_times TEXT NOT NULL DEFAULT ''")
+            }
+        }
         private val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 val names = mapOf(
@@ -316,7 +325,7 @@ abstract class StrengthDatabase : RoomDatabase() {
 
         fun create(context: Context, name: String = "strength.db"): StrengthDatabase =
             Room.databaseBuilder(context, StrengthDatabase::class.java, name)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
     }
 }

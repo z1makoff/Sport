@@ -16,11 +16,16 @@ class SportApp : Application() {
         // Applies a pending restore before any database is opened, then schedules Drive sync.
         Backup.install(this)
         WeightSync.install(this)
+        com.z1makoff.sport.health.ActivitySync.install(this)
+        com.z1makoff.sport.health.Insights.refresh(this)
     }
 
-    val dao: SportDao by lazy { SportDatabase.create(this).dao() }
-    val strength: StrengthDao by lazy { StrengthDatabase.create(this).dao() }
+    internal val sportsDb by lazy { SportDatabase.create(this) }
+    internal val strengthDb by lazy { StrengthDatabase.create(this) }
+    internal val bodyDb by lazy { BodyDatabase.create(this) }
+    val dao: SportDao by lazy { sportsDb.dao() }
+    val strength: StrengthDao by lazy { strengthDb.dao() }
     val body: BodyDao by lazy {
-        BodyDatabase.create(this).dao().also { it.syncSession = { WeightSync.session(this) } }
+        bodyDb.dao().also { it.syncSession = { WeightSync.session(this) } }
     }
 }

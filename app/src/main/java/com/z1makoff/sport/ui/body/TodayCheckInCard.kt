@@ -144,6 +144,7 @@ fun TodayCheckInCard(body: BodyDao, onSelfie: () -> Unit, onOpenBody: (() -> Uni
                     }
                 }
             }
+            if (onOpenBody != null) com.z1makoff.sport.health.TodayHealth(kcal)
         }
     }
 

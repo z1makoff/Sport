@@ -314,6 +314,7 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
         if (s == null) return@Scaffold
         Column(Modifier.fillMaxSize().padding(pad).imePadding()) {
             val activeTimer = restTimer
+            if (!s.finished) com.z1makoff.sport.health.PulseBar(restActive)
             if (activeTimer != null) {
                 RestTimerBanner(
                     timer = activeTimer,
@@ -635,7 +636,8 @@ private fun ExerciseCard(
     var manualSetIndex by remember { mutableStateOf<Int?>(null) }
 
     fun updateSet(index: Int, value: String) {
-        onChange(ui.copy(reps = ui.reps.toMutableList().also { it[index] = value }))
+        val marks = com.z1makoff.sport.health.SetMarks.update(e.setTimes, index, value.isNotBlank(), System.currentTimeMillis())
+        onChange(ui.copy(entry = e.copy(setTimes = marks), reps = ui.reps.toMutableList().also { it[index] = value }))
     }
 
     Card(
@@ -702,6 +704,14 @@ private fun ExerciseCard(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val next = ui.reps.indexOfFirst { it.isBlank() }
+                if (next >= 0) {
+                    val started = com.z1makoff.sport.health.SetMarks.start(e.setTimes, next)
+                    TextButton(onClick = {
+                        val times = com.z1makoff.sport.health.SetMarks.begin(e.setTimes, next, if (started == null) System.currentTimeMillis() else null)
+                        onChange(ui.copy(entry = e.copy(setTimes = times)))
+                    }) { Text(if (started == null) "Засечь подход ${next+1}" else "Идёт подход ${next+1} · отменить отсчёт") }
+                }
                 ui.reps.forEachIndexed { i, text ->
                     val logged = text.trim().toIntOrNull()
                     val defaultVal = defaultRepsForSet(i, lastReps, e.targetReps)

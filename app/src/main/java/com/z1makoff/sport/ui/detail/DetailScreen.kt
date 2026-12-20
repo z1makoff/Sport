@@ -150,6 +150,7 @@ fun DetailScreen(dao: SportDao, workoutId: Long, onStart: () -> Unit, onEdit: ()
                 item { Text("История", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
                 items(attempts, key = { it.id }) { a ->
                     AttemptRow(a, best, isRecordThen = a.id in recordIds) { dialog = TimeDialog.Fix(a) }
+                    com.z1makoff.sport.health.SessionLink(a.startedAt, a.totalMs)
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
                 }
             }
@@ -160,22 +161,25 @@ fun DetailScreen(dao: SportDao, workoutId: Long, onStart: () -> Unit, onEdit: ()
         TimeEditDialog(
             title = if (d is TimeDialog.Fix) "Исправить время" else "Добавить результат",
             initial = (d as? TimeDialog.Fix)?.attempt?.totalMs,
+            initialStart = (d as? TimeDialog.Fix)?.attempt?.startedAt,
             canDelete = d is TimeDialog.Fix,
             hasSplits = d is TimeDialog.Fix && d.attempt.splits.isNotBlank(),
             onDismiss = { dialog = null },
-            onSave = { ms ->
+            onSave = { ms, start ->
                 scope.launch {
                     when (d) {
                         TimeDialog.New -> dao.insertAttempt(
                             AttemptEntity(
-                                workoutId = workoutId, startedAt = System.currentTimeMillis(),
+                                workoutId = workoutId, startedAt = start,
                                 totalMs = ms, splits = "", manual = true,
                             )
                         )
                         // Splits no longer match a hand-corrected total, so they are dropped.
                         is TimeDialog.Fix -> {
                             if (ms != d.attempt.totalMs) {
-                                dao.updateAttempt(d.attempt.copy(totalMs = ms, splits = "", manual = true))
+                                dao.updateAttempt(d.attempt.copy(startedAt = start, totalMs = ms, splits = "", manual = true))
+                            } else if (start != d.attempt.startedAt) {
+                                dao.updateAttempt(d.attempt.copy(startedAt = start))
                             }
                         }
                     }
@@ -228,20 +232,28 @@ private fun AttemptRow(a: AttemptEntity, best: AttemptEntity?, isRecordThen: Boo
 private fun TimeEditDialog(
     title: String,
     initial: Long?,
+    initialStart: Long?,
     canDelete: Boolean,
     hasSplits: Boolean,
     onDismiss: () -> Unit,
-    onSave: (Long) -> Unit,
+    onSave: (Long, Long) -> Unit,
     onDelete: () -> Unit,
 ) {
     var min by remember { mutableStateOf(initial?.let { (it / 60_000).toString() } ?: "") }
     var sec by remember { mutableStateOf(initial?.let { ((it / 1000) % 60).toString() } ?: "") }
     val parsed = editedTimeMs(initial, min, sec)
+    var chosen by remember { mutableStateOf<Long?>(null) }
+    val now = System.currentTimeMillis()
+    val start = chosen ?: initialStart ?: (now - (parsed ?: 0L))
+    val future = chosen != null && start + (parsed ?: 0L) > now
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Column {
                 Text(title)
+                com.z1makoff.sport.ui.WorkoutStart(start) { chosen = it }
+                if (future) Text("Окончание тренировки в будущем.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error)
                 if (hasSplits && parsed != null && parsed != initial) {
                     Text("При изменении времени промежуточные отметки удалятся.",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
@@ -264,7 +276,7 @@ private fun TimeEditDialog(
                 )
             }
         },
-        confirmButton = { TextButton(onClick = { parsed?.let(onSave) }, enabled = parsed != null) { Text("Сохранить") } },
+        confirmButton = { TextButton(onClick = { parsed?.let { onSave(it,start) } }, enabled = parsed != null && !future) { Text("Сохранить") } },
         dismissButton = {
             Row {
                 if (canDelete) TextButton(onClick = onDelete) { Text("Удалить попытку", color = Behind) }

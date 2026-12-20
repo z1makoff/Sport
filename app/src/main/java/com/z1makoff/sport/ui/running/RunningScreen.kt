@@ -194,6 +194,7 @@ fun RunningScreen(dao: SportDao, bottomBar: @Composable () -> Unit) {
             item { Text("История", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
             items(list, key = { it.id }) { r ->
                 RunRow(r, isPaceRecord = r.id in records, isBestPace = r.id == totals.fastest?.id) { dialog = RunDialog.Fix(r) }
+                com.z1makoff.sport.health.SessionLink(r.startedAt, r.durationMs)
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
             }
         }
