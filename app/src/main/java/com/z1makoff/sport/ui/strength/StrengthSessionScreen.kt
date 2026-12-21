@@ -192,14 +192,16 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
             .map { LiftResult(it.name, it.weightKg, parseReps(it.reps).sumOf { r -> r ?: 0 }) }
         // Already weighed today: no need to ask again. Old workouts keep the field so it can be corrected.
         askBodyWeight = s.bodyWeightKg == null || s.finished
-        session = s
         bodyWeight = s.bodyWeightKg?.let { formatKg(it) } ?: ""
-        items.clear()
-        items.addAll(dao.entriesOnce(sessionId).map { it.toUi() })
+        dayName = dao.dayOnce(s.dayId)?.name ?: ""
         dao.previousSession(s.dayId, s.startedAt, s.id)?.let { p ->
             previous = p to dao.entriesOnce(p.id).associateBy { it.name }
         }
-        dayName = dao.dayOnce(s.dayId)?.name ?: ""
+        val loaded = dao.entriesOnce(sessionId).map { it.toUi() }
+        items.clear()
+        items.addAll(loaded)
+        // Last: the list appears only now, when the reps suggested from last time are known.
+        session = s
     }
 
     val isActive = session?.finished == false
