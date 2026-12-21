@@ -78,6 +78,8 @@ class TimerService : Service() {
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
+            // Android 12+ may otherwise hold the notification back for up to 10 seconds.
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         if (running) {
             b.setUsesChronometer(true).setShowWhen(true).setWhen(System.currentTimeMillis() - elapsedMs)
                 .setContentText(getString(R.string.notif_running))
@@ -103,6 +105,7 @@ class TimerService : Service() {
             .setShowWhen(true)
             .setWhen(endAtMs)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
     }
 
