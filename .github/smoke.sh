@@ -34,7 +34,7 @@ see() {
     [ -n "$XY" ] && return 0
     sleep 1
   done
-  echo "Not on screen: $1"; shot missing; exit 1
+  echo "Not on screen: $1"; fail
 }
 tap() {
   see "$1"
@@ -42,8 +42,23 @@ tap() {
   adb shell input tap $XY
   sleep 3
 }
+# Reads the whole dump first: with pipefail, "grep -q" closing the pipe early would count as a failure.
 resting() {
-  adb shell dumpsys notification --noredact | grep -q "Отдых · " || { echo "No rest countdown: $1"; shot missing; exit 1; }
+  local dump
+  dump=$(adb shell dumpsys notification --noredact)
+  if ! grep -q "Отдых · " <<< "$dump"; then
+    echo "No rest countdown: $1"
+    grep -E "$PKG|android.title" <<< "$dump" | head -20 || true
+    fail
+  fi
+}
+# Leaves a screenshot, and the texts on screen in the log.
+fail() {
+  shot missing
+  find_xy "-" > /dev/null
+  grep -oE '(text|content-desc)="[^"]+"' smoke/ui.xml || true
+  adb logcat -d -b crash
+  exit 1
 }
 
 adb install "$1"
