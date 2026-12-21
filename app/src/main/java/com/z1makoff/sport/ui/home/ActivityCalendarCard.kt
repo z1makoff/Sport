@@ -91,9 +91,14 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao, bodyDao: 
     val attemptsFlow = remember(sportDao) { sportDao.attemptActivities() }
     val strengthFlow = remember(strengthDao) { strengthDao.finishedSessionSummaries() }
 
-    val runs by runsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
-    val attempts by attemptsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
-    val strengthSessions by strengthFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val runsOrNull by runsFlow.collectAsStateWithLifecycle(initialValue = null)
+    val attemptsOrNull by attemptsFlow.collectAsStateWithLifecycle(initialValue = null)
+    val strengthSessionsOrNull by strengthFlow.collectAsStateWithLifecycle(initialValue = null)
+    val runs = runsOrNull.orEmpty()
+    val attempts = attemptsOrNull.orEmpty()
+    val strengthSessions = strengthSessionsOrNull.orEmpty()
+    // Until all three lists are read, past days must not flash as missed.
+    val loaded = runsOrNull != null && attemptsOrNull != null && strengthSessionsOrNull != null
     val weightsFlow = remember(bodyDao) { bodyDao.weights() }
     val mealsFlow = remember(bodyDao) { bodyDao.meals() }
     val selfiesFlow = remember(bodyDao) { bodyDao.selfies() }
@@ -123,7 +128,11 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao, bodyDao: 
     }
     val activeDates = byDate.keys
 
-    val weekCells = remember(today, activeDates) { buildWeekRow(today, today, activeDates) }
+    val weekCells = remember(today, activeDates, loaded) {
+        buildWeekRow(today, today, activeDates).map {
+            if (!loaded && it.status == ActivityDayStatus.MISSED) it.copy(status = ActivityDayStatus.TODAY_PENDING) else it
+        }
+    }
     val weeks = remember(displayedMonth, today, activeDates) { buildMonthGrid(displayedMonth, today, activeDates) }
 
     val periodSummary = remember(expanded, displayedMonth, today, activeDates) {
@@ -157,7 +166,7 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao, bodyDao: 
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                         )
-                        SummaryStatsRow(periodSummary.doneCount, periodSummary.missedCount, periodTime.totalMs)
+                        if (loaded) SummaryStatsRow(periodSummary.doneCount, periodSummary.missedCount, periodTime.totalMs) else Text("", style = MaterialTheme.typography.labelMedium)
                     }
                     TextButton(
                         onClick = {

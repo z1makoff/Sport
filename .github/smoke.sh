@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Usage: smoke.sh <published.apk> <new.apk>
+set -euo pipefail
+PKG=com.z1makoff.sport
+mkdir -p smoke
+
+shot() { adb exec-out screencap -p > "smoke/$1.png"; }
+alive() {
+  if ! adb shell pidof "$PKG" > /dev/null; then
+    echo "App is not running after: $1"
+    adb logcat -d -b crash
+    exit 1
+  fi
+}
+# Finds the first element whose text or description contains $1 and prints its centre.
+find_xy() {
+  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || return 0
+  adb pull /sdcard/ui.xml smoke/ui.xml > /dev/null 2>&1 || return 0
+  adb shell rm -f /sdcard/ui.xml
+  python3 - "$1" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+for n in ET.parse("smoke/ui.xml").iter("node"):
+    if sys.argv[1] in n.get("text", "") or sys.argv[1] in n.get("content-desc", ""):
+        a, b, c, d = map(int, re.findall(r"\d+", n.get("bounds")))
+        print((a + c) // 2, (b + d) // 2)
+        break
+PY
+}
+# A running clock keeps the screen busy and uiautomator may give up, hence the retries.
+see() {
+  local i
+  for i in 1 2 3 4 5; do
+    XY=$(find_xy "$1")
+    [ -n "$XY" ] && return 0
+    sleep 1
+  done
+  echo "Not on screen: $1"; shot missing; exit 1
+}
+tap() {
+  see "$1"
+  # shellcheck disable=SC2086
+  adb shell input tap $XY
+  sleep 3
+}
+resting() {
+  adb shell dumpsys notification --noredact | grep -q "Отдых · " || { echo "No rest countdown: $1"; shot missing; exit 1; }
+}
+
+adb install "$1"
+adb shell am start -W -n "$PKG/.MainActivity"; sleep 6; alive "old build"
+adb install -r "$2"
+adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS
+adb logcat -c
+adb shell am start -W -n "$PKG/.MainActivity"; sleep 6; alive "update"
+shot home; see "Push A"
+
+tap "Push A"; tap "Начать тренировку"; shot session
+tap "Записать подход"; shot rest; resting "after a set"
+adb shell input keyevent BACK; sleep 1
+adb shell input keyevent BACK; sleep 2
+shot home-rest; resting "after leaving"; alive "rest in background"
+tap "Идёт тренировка"; shot back; resting "back in the workout"
+tap "Завершить"; shot finish; tap "Вернуться"
+adb shell input keyevent BACK; sleep 2
+tap "Бег"; shot runs; tap "Тело"; shot body; alive "tabs"
+echo "Smoke test passed"

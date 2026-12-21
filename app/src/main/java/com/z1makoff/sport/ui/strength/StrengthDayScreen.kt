@@ -52,6 +52,7 @@ import com.z1makoff.sport.strength.DayExerciseEntity
 import com.z1makoff.sport.strength.EntryEntity
 import com.z1makoff.sport.strength.SessionEntity
 import com.z1makoff.sport.strength.StrengthDao
+import com.z1makoff.sport.ui.LocalUndo
 import com.z1makoff.sport.ui.formatDay
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -75,6 +76,7 @@ fun StrengthDayScreen(dao: StrengthDao, dayId: Long, onOpenSession: (Long) -> Un
     val entries by entriesFlow.collectAsStateWithLifecycle(initialValue = emptyMap())
     val draftId by draftFlow.collectAsStateWithLifecycle(initialValue = null)
     val scope = rememberCoroutineScope()
+    val undo = LocalUndo.current
     var starting by remember { mutableStateOf(false) }
     var showRename by remember { mutableStateOf(false) }
     var planDialog by remember { mutableStateOf<PlanDialog?>(null) }
@@ -264,7 +266,10 @@ fun StrengthDayScreen(dao: StrengthDao, dayId: Long, onOpenSession: (Long) -> Un
                 },
                 onDelete = {
                     planDialog = null
-                    scope.launch { dao.deleteDayExercise(dlg.exercise.id) }
+                    scope.launch {
+                        dao.deleteDayExercise(dlg.exercise.id)
+                        undo.show("Упражнение удалено") { dao.insertDayExercise(dlg.exercise) }
+                    }
                 },
             )
         }

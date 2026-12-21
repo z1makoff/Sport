@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.z1makoff.sport.core.formatTime
 import com.z1makoff.sport.core.sessionDurationMs
+import com.z1makoff.sport.rest.RestTimer
 import com.z1makoff.sport.strength.DaySummary
 import com.z1makoff.sport.strength.StrengthDao
 import com.z1makoff.sport.strength.StrengthDayEntity
@@ -56,6 +57,7 @@ fun ActiveSessionBanner(dao: StrengthDao, onOpenSession: (Long) -> Unit) {
     val draftId = active.draftId ?: return
     val startedAt = active.draftStartedAt ?: System.currentTimeMillis()
 
+    val rest by RestTimer.state.collectAsStateWithLifecycle()
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(draftId) {
         while (true) {
@@ -86,7 +88,8 @@ fun ActiveSessionBanner(dao: StrengthDao, onOpenSession: (Long) -> Unit) {
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    "Идёт ${formatTime(sessionDurationMs(startedAt, nowMs))} · нажми, чтобы продолжить",
+                    rest?.takeIf { !it.done }?.let { "Отдых ${formatTime((it.endAtMs - nowMs).coerceAtLeast(0L) + 999L)} · ${it.hint}" }
+                        ?: "Идёт ${formatTime(sessionDurationMs(startedAt, nowMs))} · нажми, чтобы продолжить",
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,

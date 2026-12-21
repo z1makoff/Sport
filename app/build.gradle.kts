@@ -32,6 +32,14 @@ android {
         debug {
             signingConfig = signingConfigs.getByName("debug")
         }
+        // What goes on the phone: not debuggable and optimized, so Compose runs at full speed.
+        // Same key as before, so it installs over older builds and keeps the data.
+        release {
+            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+        }
     }
 
     compileOptions {

@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,6 +75,7 @@ import com.z1makoff.sport.core.timelapseLengthMs
 import com.z1makoff.sport.core.weightSummary
 import com.z1makoff.sport.data.SportDao
 import com.z1makoff.sport.strength.StrengthDao
+import com.z1makoff.sport.ui.LocalUndo
 import com.z1makoff.sport.ui.theme.Ahead
 import com.z1makoff.sport.ui.theme.Behind
 import kotlinx.coroutines.launch
@@ -99,6 +101,7 @@ fun BodyScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val undo = LocalUndo.current
     val today = LocalDate.now()
 
     val weightsFlow = remember(body) { body.weights() }
@@ -114,13 +117,14 @@ fun BodyScreen(
     val training = rememberTrainingDays(sport, strength)
     val export by TimelapseExporter.state.collectAsStateWithLifecycle()
 
-    var range by remember { mutableStateOf(Range.D90) }
+    var range by rememberSaveable { mutableStateOf(Range.D90) }
     var editWeight by remember { mutableStateOf<LocalDate?>(null) }
     var editMeal by remember { mutableStateOf<MealEntity?>(null) }
     var goalDialog by remember { mutableStateOf(false) }
     var playSelfie by remember { mutableStateOf<LocalDate?>(null) }
+    var deleteSelfie by remember { mutableStateOf<LocalDate?>(null) }
     var withDates by remember { mutableStateOf(true) }
-    var showAllWeights by remember { mutableStateOf(false) }
+    var showAllWeights by rememberSaveable { mutableStateOf(false) }
 
     val points = remember(weights) { weights.map { it.point() } }
     val summary = remember(points, today) { weightSummary(points, today) }
@@ -310,7 +314,14 @@ fun BodyScreen(
             hint = weights.firstOrNull()?.kg,
             onDismiss = { editWeight = null },
             onSave = { d, kg -> scope.launch { body.setWeight(d, kg); editWeight = null } },
-            onDelete = { d -> scope.launch { body.deleteWeight(d.toString()); editWeight = null } },
+            onDelete = { d ->
+                val old = weights.firstOrNull { it.date == d.toString() }
+                scope.launch {
+                    body.deleteWeight(d.toString())
+                    editWeight = null
+                    if (old != null) undo.show("Вес удалён") { body.upsertWeight(old) }
+                }
+            },
         )
     }
     editMeal?.let { m ->
@@ -320,7 +331,13 @@ fun BodyScreen(
             recent = recent,
             onDismiss = { editMeal = null },
             onSave = { d, name, k -> scope.launch { body.updateMeal(m.copy(date = d.toString(), name = name, kcal = k)); editMeal = null } },
-            onDelete = { scope.launch { body.deleteMeal(m.id); editMeal = null } },
+            onDelete = {
+                scope.launch {
+                    body.deleteMeal(m.id)
+                    editMeal = null
+                    undo.show("Запись о еде удалена") { body.insertMeal(m) }
+                }
+            },
         )
     }
     if (goalDialog) {
@@ -341,13 +358,28 @@ fun BodyScreen(
             confirmButton = { TextButton(onClick = { playSelfie = null }) { Text("Закрыть") } },
             dismissButton = {
                 TextButton(onClick = {
+                    playSelfie = null
+                    deleteSelfie = d
+                }) { Text("Удалить", color = MaterialTheme.colorScheme.error) }
+            },
+        )
+    }
+    // The clip file is erased for good, so this one asks first instead of offering an undo.
+    deleteSelfie?.let { d ->
+        AlertDialog(
+            onDismissRequest = { deleteSelfie = null },
+            title = { Text("Удалить селфи?") },
+            text = { Text("${formatBodyDate(d, today)}. Вернуть видео будет нельзя.") },
+            confirmButton = {
+                TextButton(onClick = {
                     scope.launch {
                         SelfieStore.delete(context, d)
                         body.deleteSelfie(d.toString())
-                        playSelfie = null
+                        deleteSelfie = null
                     }
                 }) { Text("Удалить", color = MaterialTheme.colorScheme.error) }
             },
+            dismissButton = { TextButton(onClick = { deleteSelfie = null }) { Text("Отмена") } },
         )
     }
 }

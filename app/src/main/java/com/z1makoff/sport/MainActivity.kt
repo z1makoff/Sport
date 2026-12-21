@@ -9,6 +9,7 @@ import androidx.lifecycle.lifecycleScope
 import com.z1makoff.sport.body.importStrengthWeights
 import kotlinx.coroutines.launch
 import com.z1makoff.sport.ui.SportNav
+import com.z1makoff.sport.ui.UndoHost
 import com.z1makoff.sport.ui.theme.SportTheme
 
 class MainActivity : ComponentActivity() {
@@ -24,7 +25,7 @@ class MainActivity : ComponentActivity() {
         val body = app.body
         lifecycleScope.launch { importStrengthWeights(body, strength) }
         setContent {
-            SportTheme { SportNav(dao, strength, body) }
+            SportTheme { UndoHost { SportNav(dao, strength, body) } }
         }
     }
 }

@@ -33,11 +33,12 @@ fun SportNav(dao: SportDao, strength: StrengthDao, body: BodyDao) {
     val idArg = listOf(navArgument("id") { type = NavType.LongType })
     val selectTab: (MainTab) -> Unit = { tab ->
         if (tab == MainTab.Workouts) {
-            nav.popBackStack("home", inclusive = false)
+            nav.popBackStack("home", inclusive = false, saveState = true)
         } else {
             nav.navigate(tab.route) {
-                popUpTo("home")
+                popUpTo("home") { saveState = true }
                 launchSingleTop = true
+                restoreState = true
             }
         }
     }

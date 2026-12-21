@@ -84,6 +84,17 @@ fun defaultRepsForSet(setIndex: Int, lastReps: List<Int?>, targetReps: Int?): In
         ?: targetReps
         ?: 10
 
+/** New end of a rest after "−30" / "+30": counts from now if it already ended, and never ends in the past. */
+fun adjustedRestEnd(endAtMs: Long, nowMs: Long, deltaSec: Int): Long =
+    (maxOf(endAtMs, nowMs) + deltaSec * 1000L).coerceAtLeast(nowMs + 1000L)
+
+/** What to do after resting: the next set of this exercise, or the next exercise with sets left; null = all done. */
+fun restHint(sets: Int, filled: Int, nextExercise: String?): String? = when {
+    filled < sets -> nextSetLabel(sets, filled)
+    nextExercise != null -> "дальше: $nextExercise"
+    else -> null
+}
+
 /** Adjusts reps by [delta] (+1 / -1), starting from [defaultValue] when the set was not yet logged. */
 fun stepReps(current: Int?, defaultValue: Int, delta: Int): Int =
     ((current ?: defaultValue) + delta).coerceIn(0, 999)

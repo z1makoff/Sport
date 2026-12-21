@@ -73,3 +73,19 @@ class StrengthTest {
         assertEquals(11, stepReps(10, 8, +1))
     }
 }
+
+class RestTest {
+    @Test
+    fun adjustsRestFromEndOrFromNow() {
+        assertEquals(130_000L, adjustedRestEnd(endAtMs = 100_000L, nowMs = 50_000L, deltaSec = 30))
+        assertEquals(51_000L, adjustedRestEnd(endAtMs = 60_000L, nowMs = 50_000L, deltaSec = -30))
+        assertEquals(80_000L, adjustedRestEnd(endAtMs = 40_000L, nowMs = 50_000L, deltaSec = 30))
+    }
+
+    @Test
+    fun hintsWhatComesAfterRest() {
+        assertEquals("подход 2 из 4", restHint(4, 1, "Брусья"))
+        assertEquals("дальше: Брусья", restHint(4, 4, "Брусья"))
+        assertEquals(null, restHint(3, 3, null))
+    }
+}

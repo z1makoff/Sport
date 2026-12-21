@@ -59,6 +59,7 @@ import com.z1makoff.sport.core.weekStarts
 import com.z1makoff.sport.core.weeklyDistanceM
 import com.z1makoff.sport.data.RunEntity
 import com.z1makoff.sport.data.SportDao
+import com.z1makoff.sport.ui.LocalUndo
 import com.z1makoff.sport.ui.formatDateTime
 import com.z1makoff.sport.ui.theme.Ahead
 import com.z1makoff.sport.ui.theme.Behind
@@ -84,6 +85,7 @@ fun RunningScreen(dao: SportDao, bottomBar: @Composable () -> Unit) {
     val flow = remember(dao) { dao.runs() }
     val runs by flow.collectAsStateWithLifecycle(initialValue = null)
     val scope = rememberCoroutineScope()
+    val undo = LocalUndo.current
     var dialog by remember { mutableStateOf<RunDialog?>(null) }
 
     Scaffold(
@@ -214,7 +216,10 @@ fun RunningScreen(dao: SportDao, bottomBar: @Composable () -> Unit) {
             },
             onDelete = {
                 scope.launch {
-                    existing?.let { dao.deleteRun(it) }
+                    existing?.let { r ->
+                        dao.deleteRun(r)
+                        undo.show("Пробежка удалена") { dao.insertRun(r) }
+                    }
                     dialog = null
                 }
             },

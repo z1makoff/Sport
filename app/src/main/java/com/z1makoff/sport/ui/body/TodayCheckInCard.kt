@@ -40,6 +40,7 @@ import com.z1makoff.sport.body.MealEntity
 import com.z1makoff.sport.body.SelfieStore
 import com.z1makoff.sport.core.formatKg
 import com.z1makoff.sport.core.formatKgDelta
+import com.z1makoff.sport.ui.LocalUndo
 import com.z1makoff.sport.ui.theme.Ahead
 import com.z1makoff.sport.ui.theme.Behind
 import kotlinx.coroutines.launch
@@ -53,6 +54,7 @@ import java.time.LocalDate
 fun TodayCheckInCard(body: BodyDao, onSelfie: () -> Unit, onOpenBody: (() -> Unit)? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val undo = LocalUndo.current
     val today = LocalDate.now()
     val weightsFlow = remember(body) { body.weights() }
     val mealsFlow = remember(body) { body.meals() }
@@ -154,7 +156,14 @@ fun TodayCheckInCard(body: BodyDao, onSelfie: () -> Unit, onOpenBody: (() -> Uni
             hint = weights.firstOrNull()?.kg,
             onDismiss = { weightDialog = false },
             onSave = { d, kg -> scope.launch { body.setWeight(d, kg); weightDialog = false } },
-            onDelete = { d -> scope.launch { body.deleteWeight(d.toString()); weightDialog = false } },
+            onDelete = { d ->
+                val old = weights.firstOrNull { it.date == d.toString() }
+                scope.launch {
+                    body.deleteWeight(d.toString())
+                    weightDialog = false
+                    if (old != null) undo.show("Вес удалён") { body.upsertWeight(old) }
+                }
+            },
         )
     }
     if (mealDialog) {

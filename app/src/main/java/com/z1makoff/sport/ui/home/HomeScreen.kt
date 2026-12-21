@@ -72,7 +72,8 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item(key = "header") { header() }
-            if (list.isNotEmpty()) {
+            // Shown even when empty: this is the only way to create a timed workout.
+            if (items != null) {
                 item(key = "timed-title") {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp),
@@ -85,6 +86,16 @@ fun HomeScreen(
                             modifier = Modifier.weight(1f),
                         )
                         TextButton(onClick = onCreate) { Text("+ Добавить") }
+                    }
+                }
+                if (list.isEmpty()) {
+                    item(key = "timed-empty") {
+                        Text(
+                            "Круг упражнений на секундомер: первая попытка станет рекордом, дальше бьёшь его.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
                     }
                 }
                 items(list, key = { it.id }) { w ->

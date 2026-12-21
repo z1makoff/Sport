@@ -51,6 +51,7 @@ import com.z1makoff.sport.core.goalMs
 import com.z1makoff.sport.core.parseTime
 import com.z1makoff.sport.data.AttemptEntity
 import com.z1makoff.sport.data.SportDao
+import com.z1makoff.sport.ui.LocalUndo
 import com.z1makoff.sport.ui.formatDateTime
 import com.z1makoff.sport.ui.theme.Ahead
 import com.z1makoff.sport.ui.theme.Behind
@@ -72,6 +73,7 @@ fun DetailScreen(dao: SportDao, workoutId: Long, onStart: () -> Unit, onEdit: ()
     val exercises by exercisesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val attempts by attemptsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val scope = rememberCoroutineScope()
+    val undo = LocalUndo.current
     var dialog by remember { mutableStateOf<TimeDialog?>(null) }
 
     val best = attempts.minWithOrNull(compareBy<AttemptEntity> { it.totalMs }.thenBy { it.id })
@@ -181,7 +183,10 @@ fun DetailScreen(dao: SportDao, workoutId: Long, onStart: () -> Unit, onEdit: ()
             },
             onDelete = {
                 scope.launch {
-                    (d as? TimeDialog.Fix)?.let { dao.deleteAttempt(it.attempt) }
+                    (d as? TimeDialog.Fix)?.attempt?.let { a ->
+                        dao.deleteAttempt(a)
+                        undo.show("Попытка удалена") { dao.insertAttempt(a) }
+                    }
                     dialog = null
                 }
             },

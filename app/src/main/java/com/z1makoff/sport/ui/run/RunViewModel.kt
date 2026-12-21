@@ -21,6 +21,7 @@ import com.z1makoff.sport.core.ghostDeltaMs
 import com.z1makoff.sport.core.goalMs
 import com.z1makoff.sport.data.AttemptEntity
 import com.z1makoff.sport.data.SportDao
+import com.z1makoff.sport.rest.RestTimer
 import com.z1makoff.sport.service.TimerService
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -90,6 +91,7 @@ class RunViewModel(app: Application, private val dao: SportDao, private val work
 
     fun start() {
         if (phase != Phase.Ready || steps.isEmpty()) return
+        RestTimer.stop(getApplication())
         phase = Phase.Countdown
         countdownJob = viewModelScope.launch {
             for (n in 3 downTo 1) {
@@ -231,7 +233,8 @@ class RunViewModel(app: Application, private val dao: SportDao, private val work
     override fun onCleared() {
         countdownJob?.cancel()
         ticker?.cancel()
-        if (phase != Phase.Finished) TimerService.stop(getApplication())
+        // Only if this workout put the notification up: a gym rest may be using it.
+        if (phase == Phase.Running || phase == Phase.Paused) TimerService.stop(getApplication())
         cues.release()
     }
 }
