@@ -20,8 +20,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -33,6 +35,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -49,6 +53,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -63,32 +68,41 @@ import com.z1makoff.sport.body.localDate
 import com.z1makoff.sport.body.meal
 import com.z1makoff.sport.body.point
 import com.z1makoff.sport.core.TimelapsePeriod
+import com.z1makoff.sport.core.WeightDirection
 import com.z1makoff.sport.core.dailyKcal
 import com.z1makoff.sport.core.formatKg
 import com.z1makoff.sport.core.formatKgDelta
 import com.z1makoff.sport.core.formatTime
+import com.z1makoff.sport.core.isGoodChange
 import com.z1makoff.sport.core.kcalSummary
 import com.z1makoff.sport.core.lastDays
 import com.z1makoff.sport.core.selfieStreak
 import com.z1makoff.sport.core.timelapseDates
 import com.z1makoff.sport.core.timelapseLengthMs
+import com.z1makoff.sport.core.weightGoalLine
 import com.z1makoff.sport.core.weightSummary
 import com.z1makoff.sport.data.SportDao
+import com.z1makoff.sport.goals.Goals
 import com.z1makoff.sport.strength.StrengthDao
 import com.z1makoff.sport.ui.LocalUndo
+import com.z1makoff.sport.ui.hapticConfirm
+import com.z1makoff.sport.ui.hapticTick
+import com.z1makoff.sport.ui.strength.StepperButton
 import com.z1makoff.sport.ui.theme.Ahead
 import com.z1makoff.sport.ui.theme.Behind
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.launch
 
 private enum class Range(val label: String, val days: Int?) { D30("30 дн", 30), D90("90 дн", 90), Y1("Год", 365), All("Всё", null) }
+
+private enum class BodyTab(val label: String) { Weight("Вес"), Food("Еда"), Selfies("Селфи") }
 
 private val TIME = DateTimeFormatter.ofPattern("HH:mm")
 
 /**
- * «Тело»: today's check-in, weight statistics and chart, calories vs goal, the selfie strip
- * and the timelapse export. Charts mark training days so you see weight and food next to training.
+ * «Тело» in three tabs: weight against its goal, food against the calorie goal, and the selfie strip
+ * with the timelapse export. Charts mark training days so you see weight and food next to training.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -117,6 +131,16 @@ fun BodyScreen(
     val training = rememberTrainingDays(sport, strength)
     val export by TimelapseExporter.state.collectAsStateWithLifecycle()
 
+    val goals by remember(context) { Goals.state(context) }.collectAsStateWithLifecycle()
+    val direction = goals.weight?.direction
+    // Eating above the calorie goal is not a problem when the goal is to gain.
+    val overIsBad = direction != WeightDirection.GAIN
+
+    var tab by rememberSaveable { mutableStateOf(BodyTab.Weight) }
+    val listStates = BodyTab.entries.associateWith { rememberLazyListState() }
+    var weightDetails by rememberSaveable { mutableStateOf(false) }
+    var weightGoalDialog by remember { mutableStateOf(false) }
+    var newMeal by remember { mutableStateOf(false) }
     var range by rememberSaveable { mutableStateOf(Range.D90) }
     var editWeight by remember { mutableStateOf<LocalDate?>(null) }
     var editMeal by remember { mutableStateOf<MealEntity?>(null) }
@@ -137,171 +161,295 @@ fun BodyScreen(
     val training30 = training.count { !it.isBefore(today.minusDays(29)) && !it.isAfter(today) }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Тело", fontWeight = FontWeight.Bold) }) },
+        topBar = {
+            Column {
+                TopAppBar(title = { Text("Тело", fontWeight = FontWeight.Bold) })
+                TabRow(selectedTabIndex = tab.ordinal, containerColor = MaterialTheme.colorScheme.background) {
+                    BodyTab.entries.forEach { b ->
+                        Tab(
+                            selected = b == tab,
+                            onClick = { tab = b },
+                            text = { Text(b.label, style = MaterialTheme.typography.titleSmall) },
+                            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
         bottomBar = bottomBar,
     ) { pad ->
         LazyColumn(
             Modifier.fillMaxSize().padding(pad),
-            contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 32.dp),
+            state = listStates.getValue(tab),
+            contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item { TodayCheckInCard(body, onSelfie) }
+            if (tab == BodyTab.Weight) {
+                item {
+                    Card(colors = cardColors()) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        summary.latest?.let { "${formatKg(it.kg)} кг" } ?: "—",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 40.sp,
+                                    )
+                                    if (summary.change30 != null) {
+                                        Text(
+                                            "за 30 дней ${formatKgDelta(summary.change30)} кг",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = goodColor(isGoodChange(summary.change30, direction)) ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                val weightGoal = goals.weight
+                                if (weightGoal == null) {
+                                    OutlinedButton(onClick = { weightGoalDialog = true }) { Text("Задать цель") }
+                                } else {
+                                    Column(
+                                        Modifier.clip(RoundedCornerShape(12.dp))
+                                            .clickable(onClickLabel = "Изменить цель") { weightGoalDialog = true }
+                                            .padding(8.dp),
+                                        horizontalAlignment = Alignment.End,
+                                    ) {
+                                        Text(weightGoal.direction.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            weightGoalLine(summary.latest?.kg, weightGoal) ?: "без числа",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                            if (summary.latest == null) {
+                                Hint("Запиши вес, и здесь появится график. Вес из силовых тренировок подтягивается сам.")
+                            } else {
+                                val shown = lastDays(points.sortedBy { it.date }, today, range.days) { it.date }
+                                if (shown.isEmpty()) {
+                                    Hint("За этот период записей нет.")
+                                } else {
+                                    val from = range.days?.let { today.minusDays((it - 1).toLong()) } ?: shown.first().date
+                                    WeightChart(shown, from, today, training, goals.weight?.targetKg)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Range.entries.forEach { r ->
+                                        FilterChip(selected = r == range, onClick = { range = r }, label = { Text(r.label) })
+                                    }
+                                }
+                                TextButton(onClick = { weightDetails = !weightDetails }) { Text(if (weightDetails) "Свернуть" else "Подробнее") }
+                                if (weightDetails) {
+                                    Cells(
+                                        listOf(
+                                            Triple("За 7 дней", formatKgDelta(summary.change7), goodColor(isGoodChange(summary.change7, direction))),
+                                            Triple("Средний за неделю", summary.avg7?.let { "${formatKg(Math.round(it * 10) / 10.0)} кг" } ?: "—", null),
+                                            Triple("Минимум", "${formatKg(summary.min!!.kg)} кг", null),
+                                            Triple("Максимум", "${formatKg(summary.max!!.kg)} кг", null),
+                                            Triple(
+                                                summary.first?.let { "С ${it.date.format(DateTimeFormatter.ofPattern("d.MM.yy"))}" } ?: "С начала",
+                                                formatKgDelta(summary.changeAll), goodColor(isGoodChange(summary.changeAll, direction)),
+                                            ),
+                                            Triple("Тренировок за 30 дней", "$training30", null),
+                                        )
+                                    )
+                                    Text(
+                                        "Точки: взвешивания. Линия: среднее за 7 дней. Зелёные риски: дни тренировок.",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                item {
+                    WeightEntryCard(
+                        todayKg = weights.firstOrNull { it.date == today.toString() }?.kg,
+                        lastKg = weights.firstOrNull()?.kg,
+                        onType = { editWeight = today },
+                        onSave = { kg -> scope.launch { body.setWeight(today, kg) } },
+                    )
+                }
 
-            // ---------- Weight ----------
-            item {
-                Section("Вес") {
-                    if (summary.latest == null) {
-                        Hint("Впиши вес в карточке «Сегодня» — здесь появятся график и изменения. Вес из силовых тренировок подтягивается сам.")
-                    } else {
+                // ---------- Weight history ----------
+                if (weights.isNotEmpty()) {
+                    item { Text("История веса", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
+                    val list = if (showAllWeights) weights else weights.take(14)
+                    items(list, key = { "w" + it.date }) { w ->
+                        val idx = weights.indexOf(w)
+                        val prev = weights.getOrNull(idx + 1)
+                        val d = LocalDate.parse(w.date)
+                        Row(
+                            Modifier.fillMaxWidth().clickable { editWeight = d }.padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(formatBodyDate(d, today), Modifier.weight(1f))
+                            if (d in training) Text("тренировка  ", style = MaterialTheme.typography.labelSmall, color = Ahead)
+                            prev?.let {
+                                val delta = w.kg - it.kg
+                                Text(formatKgDelta(delta) + "  ", style = MaterialTheme.typography.labelMedium, color = goodColor(isGoodChange(delta, direction)) ?: MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text("${formatKg(w.kg)} кг", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                    }
+                    if (weights.size > 14 && !showAllWeights) {
+                        item { TextButton(onClick = { showAllWeights = true }) { Text("Показать все (${weights.size})") } }
+                    }
+                }
+            }
+
+            if (tab == BodyTab.Food) {
+                item {
+                    Card(colors = cardColors()) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val over = goal != null && kcal7.today > goal
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("${kcal7.today} ккал", fontWeight = FontWeight.Bold, fontSize = 40.sp)
+                                    Text(
+                                        when {
+                                            goal == null -> "сегодня"
+                                            over -> "на ${kcal7.today - goal} больше цели"
+                                            else -> "до цели ещё ${goal - kcal7.today}"
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = if (over && overIsBad) Behind else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                OutlinedButton(onClick = { goalDialog = true }) { Text(if (goal == null) "Задать цель" else "Цель $goal") }
+                            }
+                            if (goal != null) {
+                                LinearProgressIndicator(
+                                    progress = { (kcal7.today.toFloat() / goal).coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                                    color = if (over && overIsBad) Behind else MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            Button(onClick = { newMeal = true }, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+                                Text("Записать еду", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            }
+                            if (recent.isNotEmpty()) {
+                                Text("Частое, одним нажатием", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(recent, key = { it.id }) { m ->
+                                        AssistChip(
+                                            onClick = {
+                                                scope.launch {
+                                                    val id = body.insertMeal(MealEntity(date = today.toString(), eatenAt = System.currentTimeMillis(), name = m.name, kcal = m.kcal))
+                                                    undo.show("Записано: ${m.name}, ${m.kcal} ккал") { body.deleteMeal(id) }
+                                                }
+                                            },
+                                            label = { Text("${m.name} · ${m.kcal}") },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                val todays = meals.filter { it.date == today.toString() }
+                if (todays.isNotEmpty()) {
+                    item {
+                        Section("Сегодня") {
+                            todays.forEach { m ->
+                                Row(
+                                    Modifier.fillMaxWidth().clickable { editMeal = m }.padding(vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        java.time.Instant.ofEpochMilli(m.eatenAt).atZone(java.time.ZoneId.systemDefault()).format(TIME),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.width(48.dp),
+                                    )
+                                    Text(m.name.ifBlank { "Еда" }, Modifier.weight(1f))
+                                    Text("${m.kcal} ккал", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+                item {
+                    Section("Две недели") {
+                        KcalBars(kcalDays, goal, training, overIsBad)
                         Cells(
                             listOf(
-                                Triple("Сейчас", "${formatKg(summary.latest.kg)} кг", null),
-                                Triple("За 7 дней", formatKgDelta(summary.change7), deltaColor(summary.change7)),
-                                Triple("За 30 дней", formatKgDelta(summary.change30), deltaColor(summary.change30)),
-                                Triple(
-                                    summary.first?.let { "С ${it.date.format(DateTimeFormatter.ofPattern("d.MM.yy"))}" } ?: "С начала",
-                                    formatKgDelta(summary.changeAll), deltaColor(summary.changeAll),
-                                ),
-                                Triple("Минимум", "${formatKg(summary.min!!.kg)} кг", null),
-                                Triple("Средний за неделю", summary.avg7?.let { "${formatKg(Math.round(it * 10) / 10.0)} кг" } ?: "—", null),
+                                Triple("Среднее за 7 дней", kcal7.avgLogged?.toString() ?: "—", null),
+                                Triple("Записано дней", "${kcal14.loggedDays} из 14", null),
+                            ) + if (goal == null) emptyList() else listOf(
+                                Triple("Дней выше цели", "${kcal14.daysOverGoal}", if (overIsBad && kcal14.daysOverGoal > 0) Behind else null),
                             )
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Range.entries.forEach { r ->
-                                FilterChip(selected = r == range, onClick = { range = r }, label = { Text(r.label) })
-                            }
-                        }
-                        val shown = lastDays(points.sortedBy { it.date }, today, range.days) { it.date }
-                        if (shown.isEmpty()) {
-                            Hint("За этот период записей нет.")
-                        } else {
-                            val from = range.days?.let { today.minusDays((it - 1).toLong()) } ?: shown.first().date
-                            WeightChart(shown, from, today, training)
+                    }
+                }
+            }
+
+            if (tab == BodyTab.Selfies) {
+                // ---------- Selfies & timelapse ----------
+                item {
+                    Section("Селфи-таймлапс") {
+                        Cells(
+                            listOf(
+                                Triple("Подряд дней", "$streak", if (streak > 0) Ahead else null),
+                                Triple("Всего видео", "${selfies.size}", null),
+                            )
+                        )
+                        val doneToday = today in selfieDates
+                        Button(onClick = onSelfie, modifier = Modifier.fillMaxWidth().height(56.dp)) {
                             Text(
-                                "Точки — взвешивания, линия — среднее за 7 дней, зелёные риски — дни тренировок. " +
-                                    "За 30 дней: ${formatKgDelta(summary.change30)} кг при $training30 тренировках.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                if (doneToday) "Переснять сегодняшнее" else "Снять селфи",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
                             )
                         }
-                    }
-                }
-            }
-
-            // ---------- Calories ----------
-            item {
-                Section("Калории", action = { TextButton(onClick = { goalDialog = true }) { Text(if (goal == null) "Задать цель" else "Цель $goal") } }) {
-                    Cells(
-                        listOf(
-                            Triple("Сегодня", "${kcal7.today}", if (goal != null && kcal7.today > goal) Behind else null),
-                            Triple("Среднее за 7 дн", kcal7.avgLogged?.toString() ?: "—", null),
-                            Triple("Записано дней (14)", "${kcal14.loggedDays}", null),
-                            Triple("Выше цели (14)", if (goal == null) "—" else "${kcal14.daysOverGoal}", if (kcal14.daysOverGoal > 0) Behind else null),
-                        )
-                    )
-                    KcalBars(kcalDays, goal, training)
-                    val todays = meals.filter { it.date == today.toString() }
-                    if (todays.isEmpty()) {
-                        Hint("Пиши ккал после каждого приёма пищи — кнопка «Еда» в карточке «Сегодня».")
-                    } else {
-                        todays.forEach { m ->
-                            Row(
-                                Modifier.fillMaxWidth().clickable { editMeal = m }.padding(vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(java.time.Instant.ofEpochMilli(m.eatenAt).atZone(java.time.ZoneId.systemDefault()).format(TIME),
-                                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.width(48.dp))
-                                Text(m.name.ifBlank { "Еда" }, Modifier.weight(1f))
-                                Text("${m.kcal} ккал", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                        if (selfies.isEmpty()) {
+                            Hint("Каждый день — 1 секунда селфи. Из 30 дней получится 30 секунд видео, из 3 месяцев — около полутора минут. Видео хранятся только в приложении, в галерею не попадают.")
+                        } else {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(selfies.take(60), key = { it.date }) { s ->
+                                    SelfieThumb(s.localDate) { playSelfie = s.localDate }
+                                }
                             }
-                        }
-                    }
-                }
-            }
-
-            // ---------- Selfies & timelapse ----------
-            item {
-                Section("Селфи-таймлапс") {
-                    Cells(
-                        listOf(
-                            Triple("Подряд дней", "$streak", if (streak > 0) Ahead else null),
-                            Triple("Всего видео", "${selfies.size}", null),
-                        )
-                    )
-                    if (selfies.isEmpty()) {
-                        Hint("Каждый день — 1 секунда селфи. Из 30 дней получится 30 секунд видео, из 3 месяцев — около полутора минут. Видео хранятся только в приложении, в галерею не попадают.")
-                    } else {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(selfies.take(60), key = { it.date }) { s ->
-                                SelfieThumb(s.localDate) { playSelfie = s.localDate }
-                            }
-                        }
-                        when (val st = export) {
-                            is TimelapseState.Working -> {
-                                Text("Собираю таймлапс из ${st.clips} видео… ${st.percent}%")
-                                LinearProgressIndicator(progress = { st.percent / 100f }, modifier = Modifier.fillMaxWidth())
-                                TextButton(onClick = { TimelapseExporter.cancel() }) { Text("Отменить") }
-                            }
-                            is TimelapseState.Done -> {
-                                Text("Готово: ${st.clips} дней, ${formatTime(timelapseLengthMs(st.clips))}", color = Ahead, fontWeight = FontWeight.SemiBold)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(onClick = { TimelapseExporter.share(context, st.file) }) { Text("Поделиться") }
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                        OutlinedButton(onClick = {
-                                            val ok = TimelapseExporter.saveToGallery(context, st.file)
-                                            Toast.makeText(context, if (ok) "Сохранено в Movies/Sport" else "Не удалось сохранить", Toast.LENGTH_SHORT).show()
-                                        }) { Text("В галерею") }
+                            when (val st = export) {
+                                is TimelapseState.Working -> {
+                                    Text("Собираю таймлапс из ${st.clips} видео… ${st.percent}%")
+                                    LinearProgressIndicator(progress = { st.percent / 100f }, modifier = Modifier.fillMaxWidth())
+                                    TextButton(onClick = { TimelapseExporter.cancel() }) { Text("Отменить") }
+                                }
+                                is TimelapseState.Done -> {
+                                    Text("Готово: ${st.clips} дней, ${formatTime(timelapseLengthMs(st.clips))}", color = Ahead, fontWeight = FontWeight.SemiBold)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(onClick = { TimelapseExporter.share(context, st.file) }) { Text("Поделиться") }
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                            OutlinedButton(onClick = {
+                                                val ok = TimelapseExporter.saveToGallery(context, st.file)
+                                                Toast.makeText(context, if (ok) "Сохранено в Movies/Sport" else "Не удалось сохранить", Toast.LENGTH_SHORT).show()
+                                            }) { Text("В галерею") }
+                                        }
                                     }
+                                    TextButton(onClick = { TimelapseExporter.reset() }) { Text("Собрать другой") }
                                 }
-                                TextButton(onClick = { TimelapseExporter.reset() }) { Text("Собрать другой") }
-                            }
-                            else -> {
-                                if (st is TimelapseState.Failed) Text(st.message, color = MaterialTheme.colorScheme.error)
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Checkbox(checked = withDates, onCheckedChange = { withDates = it })
-                                    Text("Дата на каждом кадре")
-                                }
-                                TimelapsePeriod.entries.forEach { p ->
-                                    val dates = timelapseDates(selfieDates, today, p)
-                                    OutlinedButton(
-                                        onClick = { TimelapseExporter.start(context, dates, withDates) },
-                                        enabled = dates.isNotEmpty(),
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Text("${p.label}: ${dates.size} видео · ${formatTime(timelapseLengthMs(dates.size))}")
+                                else -> {
+                                    if (st is TimelapseState.Failed) Text(st.message, color = MaterialTheme.colorScheme.error)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Checkbox(checked = withDates, onCheckedChange = { withDates = it })
+                                        Text("Дата на каждом кадре")
+                                    }
+                                    TimelapsePeriod.entries.forEach { p ->
+                                        val dates = timelapseDates(selfieDates, today, p)
+                                        OutlinedButton(
+                                            onClick = { TimelapseExporter.start(context, dates, withDates) },
+                                            enabled = dates.isNotEmpty(),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Text("${p.label}: ${dates.size} видео · ${formatTime(timelapseLengthMs(dates.size))}")
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                }
-            }
-
-            // ---------- Weight history ----------
-            if (weights.isNotEmpty()) {
-                item { Text("История веса", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
-                val list = if (showAllWeights) weights else weights.take(14)
-                items(list, key = { "w" + it.date }) { w ->
-                    val idx = weights.indexOf(w)
-                    val prev = weights.getOrNull(idx + 1)
-                    val d = LocalDate.parse(w.date)
-                    Row(
-                        Modifier.fillMaxWidth().clickable { editWeight = d }.padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(formatBodyDate(d, today), Modifier.weight(1f))
-                        if (d in training) Text("тренировка  ", style = MaterialTheme.typography.labelSmall, color = Ahead)
-                        prev?.let {
-                            val delta = w.kg - it.kg
-                            Text(formatKgDelta(delta) + "  ", style = MaterialTheme.typography.labelMedium, color = deltaColor(delta) ?: MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Text("${formatKg(w.kg)} кг", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
-                }
-                if (weights.size > 14 && !showAllWeights) {
-                    item { TextButton(onClick = { showAllWeights = true }) { Text("Показать все (${weights.size})") } }
                 }
             }
         }
@@ -339,6 +487,25 @@ fun BodyScreen(
                 }
             },
         )
+    }
+    if (newMeal) {
+        MealDialog(
+            initial = null,
+            initialDate = today,
+            recent = recent,
+            onDismiss = { newMeal = false },
+            onSave = { d, name, k ->
+                newMeal = false
+                scope.launch { body.insertMeal(MealEntity(date = d.toString(), eatenAt = System.currentTimeMillis(), name = name, kcal = k)) }
+            },
+            onDelete = {},
+        )
+    }
+    if (weightGoalDialog) {
+        WeightGoalDialog(goals.weight, onDismiss = { weightGoalDialog = false }) {
+            Goals.setWeight(context, it)
+            weightGoalDialog = false
+        }
     }
     if (goalDialog) {
         KcalGoalDialog(goal, onDismiss = { goalDialog = false }) { g ->
@@ -384,11 +551,62 @@ fun BodyScreen(
     }
 }
 
-private fun deltaColor(delta: Double?) = when {
-    delta == null || Math.abs(delta) < 0.05 -> null
-    delta < 0 -> Ahead
-    else -> Behind
+/** Today's weight without the keyboard: starts from the last one, ±0.1 kg per tap; tap the number to type it. */
+@Composable
+private fun WeightEntryCard(todayKg: Double?, lastKg: Double?, onType: () -> Unit, onSave: (Double) -> Unit) {
+    val view = LocalView.current
+    var kg by remember(todayKg, lastKg) { mutableStateOf(todayKg ?: lastKg) }
+    val value = kg
+    val saved = todayKg != null && value == todayKg
+    fun step(by: Double) {
+        view.hapticTick()
+        kg = Math.round(((value ?: return) + by) * 10) / 10.0
+    }
+    Card(colors = cardColors()) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (value != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    StepperButton("−", "Меньше на 0,1") { step(-0.1) }
+                    Column(
+                        Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Ввести вес", onClick = onType),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(formatKg(value), fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                        Text("кг сегодня", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    StepperButton("+", "Больше на 0,1") { step(0.1) }
+                }
+            }
+            Button(
+                onClick = {
+                    if (value == null) onType()
+                    else {
+                        view.hapticConfirm()
+                        onSave(value)
+                    }
+                },
+                enabled = !saved,
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+            ) {
+                Text(
+                    when {
+                        saved -> "Записано"
+                        todayKg != null -> "Исправить"
+                        else -> "Записать вес"
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+    }
 }
+
+@Composable
+private fun cardColors() = CardDefaults.cardColors(
+    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+    contentColor = MaterialTheme.colorScheme.onSurface,
+)
 
 @Composable
 private fun SelfieThumb(date: LocalDate, onClick: () -> Unit) {
@@ -409,12 +627,7 @@ private fun SelfieThumb(date: LocalDate, onClick: () -> Unit) {
 
 @Composable
 private fun Section(title: String, action: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        )
-    ) {
+    Card(colors = cardColors()) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))

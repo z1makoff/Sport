@@ -16,7 +16,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,24 +37,28 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.z1makoff.sport.body.BodyDao
 import com.z1makoff.sport.body.MealEntity
 import com.z1makoff.sport.body.SelfieStore
+import com.z1makoff.sport.core.WeightDirection
 import com.z1makoff.sport.core.formatKg
 import com.z1makoff.sport.core.formatKgDelta
+import com.z1makoff.sport.core.isGoodChange
+import com.z1makoff.sport.goals.Goals
 import com.z1makoff.sport.ui.LocalUndo
 import com.z1makoff.sport.ui.theme.Ahead
 import com.z1makoff.sport.ui.theme.Behind
-import kotlinx.coroutines.launch
 import java.time.LocalDate
+import kotlinx.coroutines.launch
 
 /**
  * «Сегодня»: the three daily habits in one row — weigh in, log food, record the selfie.
- * Lives on the home screen above the calendar and at the top of the «Тело» tab.
+ * Lives on the home screen; the details are in the «Тело» tab.
  */
 @Composable
-fun TodayCheckInCard(body: BodyDao, onSelfie: () -> Unit, onOpenBody: (() -> Unit)? = null) {
+fun TodayCheckInCard(body: BodyDao, onSelfie: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val undo = LocalUndo.current
     val today = LocalDate.now()
+    val goals by remember(context) { Goals.state(context) }.collectAsStateWithLifecycle()
     val weightsFlow = remember(body) { body.weights() }
     val mealsFlow = remember(body) { body.meals() }
     val selfiesFlow = remember(body) { body.selfies() }
@@ -89,10 +92,6 @@ fun TodayCheckInCard(body: BodyDao, onSelfie: () -> Unit, onOpenBody: (() -> Uni
         ),
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Сегодня", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                if (onOpenBody != null) TextButton(onClick = onOpenBody) { Text("Тело →") }
-            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Tile(
                     title = "Вес",
@@ -105,11 +104,7 @@ fun TodayCheckInCard(body: BodyDao, onSelfie: () -> Unit, onOpenBody: (() -> Uni
                         else -> "впиши"
                     },
                     subColor = if (todayWeight != null && prevWeight != null) {
-                        when {
-                            todayWeight.kg < prevWeight.kg -> Ahead
-                            todayWeight.kg > prevWeight.kg -> Behind
-                            else -> null
-                        }
+                        goodColor(isGoodChange(todayWeight.kg - prevWeight.kg, goals.weight?.direction))
                     } else null,
                     modifier = Modifier.weight(1f),
                     onClick = { weightDialog = true },
@@ -124,7 +119,7 @@ fun TodayCheckInCard(body: BodyDao, onSelfie: () -> Unit, onOpenBody: (() -> Uni
                         goal != null && goal > 0 -> "цель $goal"
                         else -> "ккал"
                     },
-                    subColor = if (goal != null && goal > 0 && kcal > goal) Behind else null,
+                    subColor = if (goal != null && goal > 0 && kcal > goal && goals.weight?.direction != WeightDirection.GAIN) Behind else null,
                     modifier = Modifier.weight(1f),
                     onClick = { mealDialog = true },
                 )

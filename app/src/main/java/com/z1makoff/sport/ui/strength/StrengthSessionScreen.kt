@@ -914,7 +914,7 @@ private fun StepperRow(
 }
 
 @Composable
-private fun StepperButton(symbol: String, description: String, onClick: () -> Unit) {
+internal fun StepperButton(symbol: String, description: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .size(56.dp)

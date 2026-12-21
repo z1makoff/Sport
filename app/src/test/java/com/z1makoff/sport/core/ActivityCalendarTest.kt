@@ -31,7 +31,7 @@ class ActivityCalendarTest {
         val active = setOf(LocalDate.of(2026, 12, 2), LocalDate.of(2026, 12, 6))
 
         assertEquals(ActivityDayStatus.DONE, dayStatus(LocalDate.of(2026, 12, 2), today, active))
-        assertEquals(ActivityDayStatus.MISSED, dayStatus(LocalDate.of(2026, 12, 3), today, active))
+        assertEquals(ActivityDayStatus.REST, dayStatus(LocalDate.of(2026, 12, 3), today, active))
         assertEquals(ActivityDayStatus.DONE, dayStatus(today, today, active))
         assertEquals(ActivityDayStatus.TODAY_PENDING, dayStatus(today, today, emptySet()))
         assertEquals(ActivityDayStatus.FUTURE, dayStatus(LocalDate.of(2026, 12, 7), today, active))
@@ -48,7 +48,7 @@ class ActivityCalendarTest {
         assertNull(grid[0][0])
         assertEquals(LocalDate.of(2026, 12, 1), grid[0][1]!!.date)
         assertEquals(ActivityDayStatus.DONE, grid[0][1]!!.status)
-        assertEquals(ActivityDayStatus.MISSED, grid[0][2]!!.status)
+        assertEquals(ActivityDayStatus.REST, grid[0][2]!!.status)
         assertEquals(ActivityDayStatus.DONE, grid[0][5]!!.status)
         // Sunday 2026-12-06 is today without activity
         assertEquals(today, grid[0][6]!!.date)
@@ -69,12 +69,8 @@ class ActivityCalendarTest {
         val grid = buildMonthGrid(YearMonth.of(2024, 2), today, active)
         assertEquals(29, grid.flatten().filterNotNull().size)
 
-        val febSummary = monthSummary(YearMonth.of(2024, 2), today, active)
-        assertEquals(MonthActivitySummary(doneCount = 2, missedCount = 27), febSummary)
-
-        val decSummary = monthSummary(YearMonth.of(2026, 12), today, setOf(LocalDate.of(2026, 12, 2)))
-        // Dec 1..5 are past (1 done, 4 missed); Dec 6 is today pending; Dec 7..31 future
-        assertEquals(MonthActivitySummary(doneCount = 1, missedCount = 4), decSummary)
+        assertEquals(2, activeDaysInMonth(YearMonth.of(2024, 2), active))
+        assertEquals(0, activeDaysInMonth(YearMonth.of(2026, 12), active))
     }
 
     @Test fun formatsMonthTitlesInRussian() {
@@ -121,10 +117,9 @@ class ActivityCalendarTest {
         assertEquals(LocalDate.of(2026, 11, 30), weekRow.first().date)
         assertEquals(LocalDate.of(2026, 12, 6), weekRow.last().date)
         assertEquals(ActivityDayStatus.DONE, weekRow.first().status)
-        assertEquals(ActivityDayStatus.MISSED, weekRow[1].status) // Dec 1
+        assertEquals(ActivityDayStatus.REST, weekRow[1].status) // Dec 1
 
-        val wkSummary = weekSummary(LocalDate.of(2026, 12, 6), LocalDate.of(2026, 12, 6), byDate.keys)
-        assertEquals(MonthActivitySummary(doneCount = 4, missedCount = 3), wkSummary)
+        assertEquals(4, activeDaysInWeek(LocalDate.of(2026, 12, 6), byDate.keys))
 
         val wkTime = weekTimeBreakdown(LocalDate.of(2026, 12, 6), byDate)
         // Includes Nov 30 (1.5M) + Dec 4 (0.6M) + Dec 6 (4.5M) = 6.6M

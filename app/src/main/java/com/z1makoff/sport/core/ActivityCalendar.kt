@@ -7,7 +7,7 @@ import java.time.ZoneId
 
 enum class ActivityDayStatus {
     DONE,
-    MISSED,
+    REST,
     TODAY_PENDING,
     FUTURE,
 }
@@ -16,11 +16,6 @@ data class CalendarDayCell(
     val date: LocalDate,
     val status: ActivityDayStatus,
     val isToday: Boolean,
-)
-
-data class MonthActivitySummary(
-    val doneCount: Int,
-    val missedCount: Int,
 )
 
 /** Converts event timestamps (millis) into the set of calendar dates in [zone]. */
@@ -34,7 +29,7 @@ fun activeDatesFromMillis(
 /**
  * Status of a calendar day:
  * - any recorded workout or run -> DONE (green check),
- * - past day without activity -> MISSED (red cross),
+ * - past day without activity -> REST,
  * - today without activity yet -> TODAY_PENDING (still in progress),
  * - future day -> FUTURE.
  */
@@ -44,7 +39,7 @@ fun dayStatus(
     activeDates: Set<LocalDate>,
 ): ActivityDayStatus = when {
     date in activeDates -> ActivityDayStatus.DONE
-    date.isBefore(today) -> ActivityDayStatus.MISSED
+    date.isBefore(today) -> ActivityDayStatus.REST
     date == today -> ActivityDayStatus.TODAY_PENDING
     else -> ActivityDayStatus.FUTURE
 }
@@ -78,22 +73,9 @@ fun buildMonthGrid(
     return cells.chunked(7)
 }
 
-fun monthSummary(
-    month: YearMonth,
-    today: LocalDate,
-    activeDates: Set<LocalDate>,
-): MonthActivitySummary {
-    var done = 0
-    var missed = 0
-    for (day in 1..month.lengthOfMonth()) {
-        when (dayStatus(month.atDay(day), today, activeDates)) {
-            ActivityDayStatus.DONE -> done++
-            ActivityDayStatus.MISSED -> missed++
-            ActivityDayStatus.TODAY_PENDING, ActivityDayStatus.FUTURE -> Unit
-        }
-    }
-    return MonthActivitySummary(doneCount = done, missedCount = missed)
-}
+/** How many days of [month] had a workout. */
+fun activeDaysInMonth(month: YearMonth, activeDates: Set<LocalDate>): Int =
+    activeDates.count { YearMonth.from(it) == month }
 
 private val MONTH_NAMES_RU = arrayOf(
     "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
@@ -179,22 +161,9 @@ fun buildWeekRow(
     }
 }
 
-fun weekSummary(
-    anchorDate: LocalDate,
-    today: LocalDate,
-    activeDates: Set<LocalDate>,
-): MonthActivitySummary {
-    var done = 0
-    var missed = 0
-    for (cell in buildWeekRow(anchorDate, today, activeDates)) {
-        when (cell.status) {
-            ActivityDayStatus.DONE -> done++
-            ActivityDayStatus.MISSED -> missed++
-            ActivityDayStatus.TODAY_PENDING, ActivityDayStatus.FUTURE -> Unit
-        }
-    }
-    return MonthActivitySummary(doneCount = done, missedCount = missed)
-}
+/** How many days of the Monday..Sunday week containing [anchorDate] had a workout. */
+fun activeDaysInWeek(anchorDate: LocalDate, activeDates: Set<LocalDate>): Int =
+    buildWeekRow(anchorDate, anchorDate, activeDates).count { it.date in activeDates }
 
 fun weekTimeBreakdown(
     anchorDate: LocalDate,

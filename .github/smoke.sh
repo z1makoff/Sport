@@ -67,11 +67,10 @@ adb install -r "$2"
 adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS
 adb logcat -c
 adb shell am start -W -n "$PKG/.MainActivity"; sleep 6; alive "update"
-shot home; see "Push A"
+shot home; see "Следующая по очереди"; see "Push A"; see "из 3"
 
-tap "Push A"; tap "Начать тренировку"; shot session
+tap "Начать"; shot session
 tap "Записать подход"; shot rest; resting "after a set"
-adb shell input keyevent BACK; sleep 1
 adb shell input keyevent BACK; sleep 2
 shot home-rest; resting "after leaving"; alive "rest in background"
 tap "Идёт тренировка"; shot back; resting "back in the workout"
@@ -82,5 +81,7 @@ tap "Больше повторов"; tap "Записать подход 4"; shot
 see "дальше: Брусья"; see "Записать подход 1"; see "рекорд"
 tap "Завершить"; shot finish; see "было 29"; tap "Вернуться"
 adb shell input keyevent BACK; sleep 2
-tap "Бег"; shot runs; tap "Тело"; shot body; alive "tabs"
+tap "Бег"; shot runs; tap "Тело"; shot body
+tap "Задать цель"; tap "Сохранить"; see "Набираю"
+tap "Еда"; see "Записать еду"; shot food; tap "Селфи"; see "Снять селфи"; shot selfies; alive "tabs"
 echo "Smoke test passed"
