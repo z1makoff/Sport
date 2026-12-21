@@ -89,3 +89,42 @@ class RestTest {
         assertEquals(null, restHint(3, 3, null))
     }
 }
+
+class RecordTest {
+    private val history = listOf(
+        LiftResult("Жим", 70.0, 29),
+        LiftResult("Жим", 72.5, 24),
+        LiftResult("Жим", 60.0, 40),
+        LiftResult("Брусья", null, 59),
+    )
+
+    @Test
+    fun recordCountsSameOrHeavierWeight() {
+        assertEquals(RecordState.Chase(29, 14), recordState(history, "Жим", 70.0, 16))
+        assertEquals(RecordState.Chase(29, 0), recordState(history, "Жим", 70.0, 30))
+        // More reps with a lighter weight is not a record for the heavier one.
+        assertEquals(RecordState.Chase(24, 25), recordState(history, "Жим", 72.5, 0))
+        assertEquals(RecordState.NewWeight, recordState(history, "Жим", 75.0, 5))
+        assertEquals(RecordState.Chase(59, 1), recordState(history, "Брусья", null, 59))
+        assertEquals(RecordState.FirstTime, recordState(history, "Молотки", 10.0, 0))
+    }
+
+    @Test
+    fun weightSteps() {
+        assertEquals(72.5, stepWeight(70.0, up = true)!!, 0.0)
+        assertEquals(67.5, stepWeight(70.0, up = false)!!, 0.0)
+        assertEquals(22.5, stepWeight(20.0, up = true)!!, 0.0)
+        assertEquals(19.0, stepWeight(20.0, up = false)!!, 0.0)
+        assertEquals(1.0, stepWeight(null, up = true)!!, 0.0)
+        assertEquals(null, stepWeight(1.0, up = false))
+        assertEquals(null, stepWeight(null, up = false))
+    }
+
+    @Test
+    fun repsWords() {
+        assertEquals("1 повтор", formatRepsCount(1))
+        assertEquals("3 повтора", formatRepsCount(3))
+        assertEquals("14 повторов", formatRepsCount(14))
+        assertEquals("22 повтора", formatRepsCount(22))
+    }
+}

@@ -95,6 +95,50 @@ fun restHint(sets: Int, filled: Int, nextExercise: String?): String? = when {
     else -> null
 }
 
+/** One exercise from a finished workout, for finding records. */
+data class LiftResult(val name: String, val weightKg: Double?, val totalReps: Int)
+
+/** How the reps done so far compare with earlier workouts. */
+sealed interface RecordState {
+    /** The exercise was never done before. */
+    data object FirstTime : RecordState
+    /** Done before, but always lighter. */
+    data object NewWeight : RecordState
+    /** [best] reps in total is the record at this weight; [left] more to beat it, 0 = beaten. */
+    data class Chase(val best: Int, val left: Int) : RecordState
+}
+
+/**
+ * The record is the most reps in one workout with this weight or a heavier one
+ * (body weight counts as 0 kg added).
+ */
+fun recordState(history: List<LiftResult>, name: String, weightKg: Double?, totalReps: Int): RecordState {
+    val earlier = history.filter { it.name == name && it.totalReps > 0 }
+    if (earlier.isEmpty()) return RecordState.FirstTime
+    val best = earlier.filter { (it.weightKg ?: 0.0) >= (weightKg ?: 0.0) }.maxOfOrNull { it.totalReps }
+        ?: return RecordState.NewWeight
+    return RecordState.Chase(best, (best + 1 - totalReps).coerceAtLeast(0))
+}
+
+/** Next weight for "−" / "+": 2.5 kg steps from 20 kg up, 1 kg below; under 1 kg is body weight (null). */
+fun stepWeight(kg: Double?, up: Boolean): Double? {
+    val w = kg ?: 0.0
+    val step = if (w > 20.0 || (up && w >= 20.0)) 2.5 else 1.0
+    val next = if (up) w + step else w - step
+    return if (next < 1.0) null else next.coerceAtMost(1000.0)
+}
+
+/** "1 повтор", "3 повтора", "14 повторов". */
+fun formatRepsCount(n: Int): String {
+    val word = when {
+        n % 100 in 11..14 -> "повторов"
+        n % 10 == 1 -> "повтор"
+        n % 10 in 2..4 -> "повтора"
+        else -> "повторов"
+    }
+    return "$n $word"
+}
+
 /** Adjusts reps by [delta] (+1 / -1), starting from [defaultValue] when the set was not yet logged. */
 fun stepReps(current: Int?, defaultValue: Int, delta: Int): Int =
     ((current ?: defaultValue) + delta).coerceIn(0, 999)

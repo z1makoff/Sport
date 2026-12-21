@@ -158,6 +158,15 @@ abstract class StrengthDao {
     )
     abstract suspend fun previousSession(dayId: Long, before: Long, excludeId: Long): SessionEntity?
 
+    /** Every exercise of the workouts finished before this one, for records. */
+    @Query(
+        """
+        SELECT e.* FROM entries e JOIN sessions s ON s.id = e.session_id
+        WHERE s.finished = 1 AND s.id != :excludeId AND s.started_at <= :before
+        """
+    )
+    abstract suspend fun entriesBefore(before: Long, excludeId: Long): List<EntryEntity>
+
     @Query("SELECT COUNT(*) FROM days") abstract suspend fun dayCount(): Int
     @Query("SELECT COALESCE(MAX(position), -1) FROM days") abstract suspend fun maxDayPosition(): Int
     @Query("UPDATE days SET name = :name, note = :note WHERE id = :id")
