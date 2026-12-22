@@ -21,11 +21,10 @@ import com.z1makoff.sport.ui.edit.EditWorkoutScreen
 import com.z1makoff.sport.ui.home.ActivityCalendarCard
 import com.z1makoff.sport.ui.home.HomeScreen
 import com.z1makoff.sport.ui.run.RunScreen
-import com.z1makoff.sport.ui.strength.ActiveSessionBanner
-import com.z1makoff.sport.ui.strength.StrengthDayScreen
-import com.z1makoff.sport.ui.strength.StrengthDaysSection
-import com.z1makoff.sport.ui.strength.StrengthSessionScreen
 import com.z1makoff.sport.ui.running.RunningScreen
+import com.z1makoff.sport.ui.strength.NextWorkoutCard
+import com.z1makoff.sport.ui.strength.StrengthDayScreen
+import com.z1makoff.sport.ui.strength.StrengthSessionScreen
 
 @Composable
 fun SportNav(dao: SportDao, strength: StrengthDao, body: BodyDao) {
@@ -33,11 +32,12 @@ fun SportNav(dao: SportDao, strength: StrengthDao, body: BodyDao) {
     val idArg = listOf(navArgument("id") { type = NavType.LongType })
     val selectTab: (MainTab) -> Unit = { tab ->
         if (tab == MainTab.Workouts) {
-            nav.popBackStack("home", inclusive = false)
+            nav.popBackStack("home", inclusive = false, saveState = true)
         } else {
             nav.navigate(tab.route) {
-                popUpTo("home")
+                popUpTo("home") { saveState = true }
                 launchSingleTop = true
+                restoreState = true
             }
         }
     }
@@ -45,19 +45,20 @@ fun SportNav(dao: SportDao, strength: StrengthDao, body: BodyDao) {
         composable("home") {
             HomeScreen(
                 dao = dao,
+                strength = strength,
                 onOpen = { nav.navigate("detail/$it") },
                 onCreate = { nav.navigate("edit/0") },
+                onOpenDay = { nav.navigate("strength/$it") },
                 onBackup = { nav.navigate("backup") },
                 header = {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ActiveSessionBanner(strength) { nav.navigate("strength-session/$it") }
-                        TodayCheckInCard(
-                            body = body,
-                            onSelfie = { nav.navigate("selfie") },
-                            onOpenBody = { selectTab(MainTab.Body) },
+                        NextWorkoutCard(
+                            dao = strength,
+                            onOpenSession = { nav.navigate("strength-session/$it") },
+                            onOpenDay = { nav.navigate("strength/$it") },
                         )
                         ActivityCalendarCard(dao, strength, body)
-                        StrengthDaysSection(strength) { nav.navigate("strength/$it") }
+                        TodayCheckInCard(body = body, onSelfie = { nav.navigate("selfie") })
                     }
                 },
                 bottomBar = { MainTabsBar(MainTab.Workouts, selectTab) },

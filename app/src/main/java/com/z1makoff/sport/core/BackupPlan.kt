@@ -1,5 +1,7 @@
 package com.z1makoff.sport.core
 
+import java.io.File
+import java.security.MessageDigest
 import java.util.Calendar
 import java.util.TimeZone
 
@@ -23,7 +25,7 @@ fun snapshotTime(name: String): Long? =
         name.removePrefix(SNAPSHOT_PREFIX).removeSuffix(SNAPSHOT_SUFFIX).toLongOrNull()
     else null
 
-data class RemoteFile(val id: String, val name: String, val size: Long)
+data class RemoteFile(val id: String, val name: String, val size: Long, val sha256: String? = null)
 
 /** Newest snapshot first. Files that are not snapshots are ignored. */
 fun sortedSnapshots(files: List<RemoteFile>): List<Pair<RemoteFile, Long>> =
@@ -51,18 +53,44 @@ fun snapshotsToDelete(
     }
 }
 
-data class LocalMedia(val path: String, val size: Long)
+data class LocalMedia(val path: String, val size: Long, val sha256: String)
 
-/** Local media that Drive does not have yet, or has with a different size. */
-fun mediaToUpload(local: List<LocalMedia>, remote: List<RemoteFile>): List<LocalMedia> {
-    val remoteSizes = remote.associate { it.name to it.size }
-    return local.filter { remoteSizes[it.path] != it.size }
+// A legacy archive refers to the plain path. Never overwrite or shadow that revision.
+fun LocalMedia.driveName() = "revisions/$sha256/$path"
+
+fun RemoteFile.logicalMedia(): RemoteFile {
+    if (sha256 == null) return this
+    return copy(name = name.removePrefix("revisions/$sha256/"))
 }
 
-/** Remote media that is missing on this phone, or differs in size. */
+fun mediaSha256(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.inputStream().use { input ->
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            digest.update(buffer, 0, n)
+        }
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }
+}
+
+/** A retake can have the same name and length. A missing checksum cannot prove equality. */
+private fun RemoteFile.matches(local: LocalMedia): Boolean =
+    size == local.size && sha256 != null && sha256.equals(local.sha256, ignoreCase = true)
+
+fun mediaToUpload(local: List<LocalMedia>, remote: List<RemoteFile>): List<LocalMedia> {
+    val byPath = remote.groupBy { it.name }
+    return local.filter { file -> byPath[file.path].orEmpty().none { it.matches(file) } }
+}
+
+/** During restore the snapshot determines which version belongs on this phone. */
 fun mediaToDownload(remote: List<RemoteFile>, local: List<LocalMedia>): List<RemoteFile> {
-    val localSizes = local.associate { it.path to it.size }
-    return remote.filter { isSafeRelativePath(it.name) && localSizes[it.name] != it.size }
+    val byPath = local.associateBy { it.path }
+    return remote.filter { file ->
+        isSafeRelativePath(file.name) && byPath[file.name]?.let { file.matches(it) } != true
+    }
 }
 
 /** Older copies of the same media path on Drive (left after a file was re-uploaded). */

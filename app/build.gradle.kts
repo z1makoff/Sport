@@ -7,12 +7,13 @@ plugins {
 
 android {
     namespace = "com.z1makoff.sport"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.z1makoff.sport"
         minSdk = 26
         targetSdk = 35
+        testInstrumentationRunner = "com.z1makoff.sport.BackupChecks"
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "0.1.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
     }
@@ -32,6 +33,14 @@ android {
         debug {
             signingConfig = signingConfigs.getByName("debug")
         }
+        // What goes on the phone: not debuggable and optimized, so Compose runs at full speed.
+        // Same key as before, so it installs over older builds and keeps the data.
+        release {
+            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+        }
     }
 
     compileOptions {
@@ -47,6 +56,7 @@ android {
 }
 
 dependencies {
+    implementation("androidx.health.connect:connect-client:1.1.0")
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")

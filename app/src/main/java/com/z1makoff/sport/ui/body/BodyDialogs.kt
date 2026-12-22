@@ -12,6 +12,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +34,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.z1makoff.sport.body.MealEntity
+import com.z1makoff.sport.core.WeightDirection
+import com.z1makoff.sport.core.WeightGoal
 import com.z1makoff.sport.core.formatKg
 import com.z1makoff.sport.core.parseBodyWeight
 import com.z1makoff.sport.core.parseKcal
@@ -211,5 +214,49 @@ fun KcalGoalDialog(current: Int?, onDismiss: () -> Unit, onSave: (Int?) -> Unit)
             TextButton(onClick = { onSave(goal) }, enabled = text.isBlank() || goal != null) { Text("Сохранить") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
+    )
+}
+
+/** Which way the weight should go and, if wanted, the target weight. */
+@Composable
+fun WeightGoalDialog(current: WeightGoal?, onDismiss: () -> Unit, onSave: (WeightGoal?) -> Unit) {
+    var direction by remember { mutableStateOf(current?.direction ?: WeightDirection.GAIN) }
+    var text by remember { mutableStateOf(current?.targetKg?.let { formatKg(it) } ?: "") }
+    val target = parseBodyWeight(text)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Цель по весу") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    WeightDirection.entries.forEach { d ->
+                        FilterChip(selected = d == direction, onClick = { direction = d }, label = { Text(d.label) })
+                    }
+                }
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Целевой вес, кг (необязательно)") },
+                    isError = text.isNotBlank() && target == null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                )
+                Text(
+                    "Изменение в нужную сторону будет зелёным, в другую красным.",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(WeightGoal(direction, target)) }, enabled = text.isBlank() || target != null) { Text("Сохранить") }
+        },
+        dismissButton = {
+            Row {
+                if (current != null) TextButton(onClick = { onSave(null) }) { Text("Убрать") }
+                TextButton(onClick = onDismiss) { Text("Отмена") }
+            }
+        },
     )
 }

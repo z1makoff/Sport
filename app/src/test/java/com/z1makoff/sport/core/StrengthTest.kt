@@ -38,8 +38,15 @@ class StrengthTest {
 
     @Test fun seedHistoryMatchesDays() {
         for (s in STRENGTH_SEED_HISTORY) {
-            assertEquals(STRENGTH_SEED[s.dayIndex].exercises.size, s.reps.size)
+            assertEquals(s.exercises.size, s.reps.size)
         }
+        val pushB = STRENGTH_SEED_HISTORY.last { it.dayIndex == 2 }
+        assertEquals(listOf("Push Day", "Pull Day", "Leg Day"), STRENGTH_SEED.map { it.name })
+        assertEquals(listOf("Incline Bench Press", "Pull-Ups", "Squats"), STRENGTH_SEED.map { it.exercises.first().name })
+        assertEquals(listOf(5, 6, 3), STRENGTH_SEED.map { it.exercises.size })
+        assertEquals(listOf(80.0, null, 10.0, null, null, null), pushB.exercises.map { it.weightKg })
+        assertEquals(SeedExercise("Pull-Ups", 10, 3, null, 180), pushB.exercises.last())
+        assertEquals("12,10,7", pushB.reps.last())
     }
 
     @Test fun restAndDurationFormatting() {
@@ -71,5 +78,60 @@ class StrengthTest {
         assertEquals(7, stepReps(null, 8, -1))
         assertEquals(0, stepReps(0, 8, -1))
         assertEquals(11, stepReps(10, 8, +1))
+    }
+}
+
+class RestTest {
+    @Test
+    fun adjustsRestFromEndOrFromNow() {
+        assertEquals(130_000L, adjustedRestEnd(endAtMs = 100_000L, nowMs = 50_000L, deltaSec = 30))
+        assertEquals(51_000L, adjustedRestEnd(endAtMs = 60_000L, nowMs = 50_000L, deltaSec = -30))
+        assertEquals(80_000L, adjustedRestEnd(endAtMs = 40_000L, nowMs = 50_000L, deltaSec = 30))
+    }
+
+    @Test
+    fun hintsWhatComesAfterRest() {
+        assertEquals("подход 2 из 4", restHint(4, 1, "Брусья"))
+        assertEquals("дальше: Брусья", restHint(4, 4, "Брусья"))
+        assertEquals(null, restHint(3, 3, null))
+    }
+}
+
+class RecordTest {
+    private val history = listOf(
+        LiftResult("Жим", 70.0, 29),
+        LiftResult("Жим", 72.5, 24),
+        LiftResult("Жим", 60.0, 40),
+        LiftResult("Брусья", null, 59),
+    )
+
+    @Test
+    fun recordCountsSameOrHeavierWeight() {
+        assertEquals(RecordState.Chase(29, 14), recordState(history, "Жим", 70.0, 16))
+        assertEquals(RecordState.Chase(29, 0), recordState(history, "Жим", 70.0, 30))
+        // More reps with a lighter weight is not a record for the heavier one.
+        assertEquals(RecordState.Chase(24, 25), recordState(history, "Жим", 72.5, 0))
+        assertEquals(RecordState.NewWeight, recordState(history, "Жим", 75.0, 5))
+        assertEquals(RecordState.Chase(59, 1), recordState(history, "Брусья", null, 59))
+        assertEquals(RecordState.FirstTime, recordState(history, "Молотки", 10.0, 0))
+    }
+
+    @Test
+    fun weightSteps() {
+        assertEquals(72.5, stepWeight(70.0, up = true)!!, 0.0)
+        assertEquals(67.5, stepWeight(70.0, up = false)!!, 0.0)
+        assertEquals(22.5, stepWeight(20.0, up = true)!!, 0.0)
+        assertEquals(19.0, stepWeight(20.0, up = false)!!, 0.0)
+        assertEquals(1.0, stepWeight(null, up = true)!!, 0.0)
+        assertEquals(null, stepWeight(1.0, up = false))
+        assertEquals(null, stepWeight(null, up = false))
+    }
+
+    @Test
+    fun repsWords() {
+        assertEquals("1 повтор", formatRepsCount(1))
+        assertEquals("3 повтора", formatRepsCount(3))
+        assertEquals("14 повторов", formatRepsCount(14))
+        assertEquals("22 повтора", formatRepsCount(22))
     }
 }

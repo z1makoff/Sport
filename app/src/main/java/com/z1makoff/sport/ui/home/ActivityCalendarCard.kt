@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,16 +14,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,25 +50,27 @@ import com.z1makoff.sport.core.ActivityDayStatus
 import com.z1makoff.sport.core.ActivityKind
 import com.z1makoff.sport.core.ActivityRecord
 import com.z1makoff.sport.core.CalendarDayCell
+import com.z1makoff.sport.core.activeDaysInMonth
+import com.z1makoff.sport.core.activeDaysInWeek
 import com.z1makoff.sport.core.buildMonthGrid
 import com.z1makoff.sport.core.buildWeekRow
 import com.z1makoff.sport.core.formatDuration
 import com.z1makoff.sport.core.formatKm
 import com.z1makoff.sport.core.formatMonthTitle
 import com.z1makoff.sport.core.formatTimeBreakdownParts
+import com.z1makoff.sport.core.formatWeekProgress
 import com.z1makoff.sport.core.groupActivitiesByDate
-import com.z1makoff.sport.core.monthSummary
 import com.z1makoff.sport.core.monthTimeBreakdown
 import com.z1makoff.sport.core.summarizeTime
-import com.z1makoff.sport.core.weekSummary
 import com.z1makoff.sport.core.weekTimeBreakdown
 import com.z1makoff.sport.body.BodyDao
 import com.z1makoff.sport.core.formatKg
 import com.z1makoff.sport.data.SportDao
+import com.z1makoff.sport.body.goals
 import com.z1makoff.sport.strength.StrengthDao
 import com.z1makoff.sport.ui.theme.Ahead
-import com.z1makoff.sport.ui.theme.Behind
 import java.time.LocalDate
+import kotlinx.coroutines.launch
 import java.time.YearMonth
 
 private val WEEKDAYS_RU = listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
@@ -83,7 +89,7 @@ private fun formatShortDate(date: LocalDate, today: LocalDate): String = when (d
  * Activity calendar on the home screen:
  * - defaults to a compact 7-day current-week strip so workouts stay above the fold;
  * - expands into a full navigable month grid with one tap;
- * - shows green check / red cross and combined time statistics (strength + runs + timed).
+ * - counts training days against the weekly goal; a day without a workout is a rest day, not a failure.
  */
 @Composable
 fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao, bodyDao: BodyDao) {
@@ -91,15 +97,26 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao, bodyDao: 
     val attemptsFlow = remember(sportDao) { sportDao.attemptActivities() }
     val strengthFlow = remember(strengthDao) { strengthDao.finishedSessionSummaries() }
 
-    val runs by runsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
-    val attempts by attemptsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
-    val strengthSessions by strengthFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val runsOrNull by runsFlow.collectAsStateWithLifecycle(initialValue = null)
+    val attemptsOrNull by attemptsFlow.collectAsStateWithLifecycle(initialValue = null)
+    val strengthSessionsOrNull by strengthFlow.collectAsStateWithLifecycle(initialValue = null)
+    val runs = runsOrNull.orEmpty()
+    val attempts = attemptsOrNull.orEmpty()
+    val strengthSessions = strengthSessionsOrNull.orEmpty()
+    // Until all three lists are read, the week must not flash as empty.
+    val loaded = runsOrNull != null && attemptsOrNull != null && strengthSessionsOrNull != null
     val weightsFlow = remember(bodyDao) { bodyDao.weights() }
     val mealsFlow = remember(bodyDao) { bodyDao.meals() }
     val selfiesFlow = remember(bodyDao) { bodyDao.selfies() }
     val weights by weightsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val meals by mealsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val selfies by selfiesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    val settingsFlow = remember(bodyDao) { bodyDao.settings() }
+    val settings by settingsFlow.collectAsStateWithLifecycle(initialValue = null)
+    val goals = settings.goals()
+    val scope = rememberCoroutineScope()
+    var goalDialog by remember { mutableStateOf(false) }
 
     val today = LocalDate.now()
     val currentMonth = YearMonth.from(today)
@@ -126,10 +143,7 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao, bodyDao: 
     val weekCells = remember(today, activeDates) { buildWeekRow(today, today, activeDates) }
     val weeks = remember(displayedMonth, today, activeDates) { buildMonthGrid(displayedMonth, today, activeDates) }
 
-    val periodSummary = remember(expanded, displayedMonth, today, activeDates) {
-        if (expanded) monthSummary(displayedMonth, today, activeDates)
-        else weekSummary(today, today, activeDates)
-    }
+    val weekDone = remember(today, activeDates) { activeDaysInWeek(today, activeDates) }
     val periodTime = remember(expanded, displayedMonth, today, byDate) {
         if (expanded) monthTimeBreakdown(displayedMonth, byDate)
         else weekTimeBreakdown(today, byDate)
@@ -151,13 +165,28 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao, bodyDao: 
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(Modifier.weight(1f)) {
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClickLabel = "Изменить цель на неделю") { goalDialog = true }
+                            .padding(4.dp),
+                    ) {
                         Text(
-                            "Эта неделя",
+                            if (loaded) formatWeekProgress(weekDone, goals.weekly) else "",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                         )
-                        SummaryStatsRow(periodSummary.doneCount, periodSummary.missedCount, periodTime.totalMs)
+                        Text(
+                            when {
+                                !loaded -> ""
+                                weekDone >= goals.weekly -> "Цель недели выполнена"
+                                periodTime.totalMs > 0L -> "На этой неделе · ${formatDuration(periodTime.totalMs)}"
+                                else -> "На этой неделе"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (loaded && weekDone >= goals.weekly) Ahead else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                     TextButton(
                         onClick = {
@@ -198,7 +227,11 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao, bodyDao: 
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                         )
-                        SummaryStatsRow(periodSummary.doneCount, periodSummary.missedCount, periodTime.totalMs)
+                        Text(
+                            "Дней с тренировкой: ${activeDaysInMonth(displayedMonth, activeDates)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                     IconButton(
                         onClick = {
@@ -266,8 +299,8 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao, bodyDao: 
 
             val day = selectedDate
             val dayRecords = if (day != null) byDate[day].orEmpty() else emptyList()
-            // Body notes for the selected day: weight, calories, selfie.
-            val bodyLine = if (day == null) null else {
+            // Body notes for a past day; today's are in the tiles below the calendar.
+            val bodyLine = if (day == null || day == today) null else {
                 val key = day.toString()
                 listOfNotNull(
                     weights.firstOrNull { it.date == key }?.let { "вес ${formatKg(it.kg)} кг" },
@@ -276,7 +309,9 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao, bodyDao: 
                 ).joinToString(" · ").ifEmpty { null }
             }
             val showDayDetails = day != null && (dayRecords.isNotEmpty() || day != today || bodyLine != null)
-            val showPeriodBreakdown = periodTime.totalMs > 0L
+            // In the week view the total is already under the title, so only a mix of kinds is worth a line.
+            val kinds = listOf(periodTime.strengthMs, periodTime.runMs, periodTime.timedMs).count { it > 0L }
+            val showPeriodBreakdown = if (expanded) kinds > 0 else kinds > 1
 
             if (showDayDetails || showPeriodBreakdown) {
                 HorizontalDivider(
@@ -304,13 +339,8 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao, bodyDao: 
                                 style = MaterialTheme.typography.labelLarge,
                                 color = Ahead,
                             )
-                            dayRecords.isEmpty() && day.isBefore(today) -> Text(
-                                "Пропущен",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Behind,
-                            )
                             dayRecords.isEmpty() -> Text(
-                                "Нет записей",
+                                if (day.isBefore(today)) "День отдыха" else "Нет записей",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -351,13 +381,8 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao, bodyDao: 
 
             if (showPeriodBreakdown) {
                 val parts = formatTimeBreakdownParts(periodTime)
-                val prefix = if (expanded) "За месяц" else "За неделю"
                 Text(
-                    buildString {
-                        append("$prefix: ")
-                        append(formatDuration(periodTime.totalMs))
-                        if (parts.isNotEmpty()) append(" ($parts)")
-                    },
+                    if (expanded) "За месяц: ${formatDuration(periodTime.totalMs)} ($parts)" else parts,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -383,30 +408,36 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao, bodyDao: 
             }
         }
     }
+
+    if (goalDialog) {
+        WeeklyGoalDialog(goals.weekly, onDismiss = { goalDialog = false }) {
+            scope.launch { bodyDao.setWeeklyGoal(it) }
+            goalDialog = false
+        }
+    }
 }
 
 @Composable
-private fun SummaryStatsRow(doneCount: Int, missedCount: Int, totalMs: Long) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            Icon(Icons.Default.Check, contentDescription = null, tint = Ahead, modifier = Modifier.size(14.dp))
-            Text("$doneCount", style = MaterialTheme.typography.labelMedium, color = Ahead)
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            Icon(Icons.Default.Close, contentDescription = null, tint = Behind, modifier = Modifier.size(14.dp))
-            Text("$missedCount", style = MaterialTheme.typography.labelMedium, color = Behind)
-        }
-        if (totalMs > 0L) {
-            Text(
-                "· ${formatDuration(totalMs)}",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
+private fun WeeklyGoalDialog(current: Int, onDismiss: () -> Unit, onSave: (Int) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Тренировок в неделю") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(1..4, 5..7).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { n -> FilterChip(selected = n == current, onClick = { onSave(n) }, label = { Text("$n") }) }
+                    }
+                }
+                Text(
+                    "Считаются дни, когда была силовая, бег или тренировка на время.",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } },
+    )
 }
 
 @Composable
@@ -419,8 +450,7 @@ private fun CalendarCellView(
     val shape = RoundedCornerShape(8.dp)
     val bg = when (cell.status) {
         ActivityDayStatus.DONE -> Ahead.copy(alpha = if (selected) 0.28f else 0.14f)
-        ActivityDayStatus.MISSED -> Behind.copy(alpha = if (selected) 0.24f else 0.12f)
-        ActivityDayStatus.TODAY_PENDING, ActivityDayStatus.FUTURE ->
+        ActivityDayStatus.REST, ActivityDayStatus.TODAY_PENDING, ActivityDayStatus.FUTURE ->
             if (selected) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent
     }
     val textColor = when (cell.status) {
@@ -455,12 +485,12 @@ private fun CalendarCellView(
                 tint = Ahead,
                 modifier = Modifier.size(16.dp),
             )
-            ActivityDayStatus.MISSED -> Icon(
-                Icons.Default.Close,
-                contentDescription = "Пропущен",
-                tint = Behind,
-                modifier = Modifier.size(16.dp),
-            )
+            ActivityDayStatus.REST -> Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.size(4.dp).clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)),
+                )
+            }
             ActivityDayStatus.TODAY_PENDING, ActivityDayStatus.FUTURE -> Spacer(Modifier.height(16.dp))
         }
     }

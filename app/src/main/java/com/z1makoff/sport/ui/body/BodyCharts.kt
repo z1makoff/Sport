@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -28,6 +29,15 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
+private const val GOAL_REACH_KG = 6.0
+
+/** Green for a change the right way, red for the wrong way, null when it is neither. */
+internal fun goodColor(good: Boolean?): Color? = when (good) {
+    null -> null
+    true -> Ahead
+    false -> Behind
+}
+
 private val SHORT = DateTimeFormatter.ofPattern("d.MM")
 
 /**
@@ -35,19 +45,24 @@ private val SHORT = DateTimeFormatter.ofPattern("d.MM")
  * and the small green ticks along the bottom are training days (any workout, run or gym day).
  */
 @Composable
-fun WeightChart(points: List<WeightPoint>, from: LocalDate, to: LocalDate, trainingDays: Set<LocalDate>) {
+fun WeightChart(points: List<WeightPoint>, from: LocalDate, to: LocalDate, trainingDays: Set<LocalDate>, goalKg: Double? = null) {
     val dotColor = MaterialTheme.colorScheme.onSurfaceVariant
     val lineColor = MaterialTheme.colorScheme.primary
     val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
     val trend = remember(points) { movingAverage(points) }
     val lo = points.minOf { it.kg }
     val hi = points.maxOf { it.kg }
-    val pad = ((hi - lo) * 0.15).coerceAtLeast(0.5)
-    val yMin = lo - pad
-    val yMax = hi + pad
+    // A far-away goal would flatten the line, so it is drawn only when it is close.
+    val goal = goalKg?.takeIf { it > lo - GOAL_REACH_KG && it < hi + GOAL_REACH_KG }
+    val bottom = minOf(lo, goal ?: lo)
+    val top = maxOf(hi, goal ?: hi)
+    val pad = ((top - bottom) * 0.15).coerceAtLeast(0.5)
+    val yMin = bottom - pad
+    val yMax = top + pad
     val span = ChronoUnit.DAYS.between(from, to).coerceAtLeast(1).toFloat()
     Row(Modifier.fillMaxWidth()) {
-        Text("${formatKg(hi)} кг", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("макс. ${formatKg(hi)} кг", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (goal != null) Text("цель ${formatKg(goal)} кг", style = MaterialTheme.typography.labelSmall, color = Ahead)
     }
     Canvas(Modifier.fillMaxWidth().height(150.dp).padding(vertical = 4.dp)) {
         val tickH = 6.dp.toPx()
@@ -64,6 +79,9 @@ fun WeightChart(points: List<WeightPoint>, from: LocalDate, to: LocalDate, train
                 cornerRadius = CornerRadius(1.5.dp.toPx()),
             )
         }
+        if (goal != null) {
+            drawLine(Ahead, Offset(0f, y(goal)), Offset(size.width, y(goal)), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
+        }
         points.forEach { p -> drawCircle(dotColor.copy(alpha = 0.6f), radius = 3.dp.toPx(), center = Offset(x(p.date), y(p.kg))) }
         if (trend.size >= 2) {
             val path = Path()
@@ -74,16 +92,16 @@ fun WeightChart(points: List<WeightPoint>, from: LocalDate, to: LocalDate, train
     }
     Row(Modifier.fillMaxWidth()) {
         Text(
-            "${formatKg(lo)} кг · ${from.format(SHORT)}",
+            "мин. ${formatKg(lo)} кг · с ${from.format(SHORT)}",
             Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(to.format(SHORT), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
-/** Calories per day as bars; the dashed line is the goal, bars above it are red. */
+/** Calories per day as bars; the dashed line is the goal, bars above it are red if [overIsBad]. */
 @Composable
-fun KcalBars(days: List<DayKcal>, goal: Int?, trainingDays: Set<LocalDate>) {
+fun KcalBars(days: List<DayKcal>, goal: Int?, trainingDays: Set<LocalDate>, overIsBad: Boolean = true) {
     val barColor = MaterialTheme.colorScheme.primary
     val emptyColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
     val goalColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -95,7 +113,7 @@ fun KcalBars(days: List<DayKcal>, goal: Int?, trainingDays: Set<LocalDate>) {
         val barW = slot * 0.62f
         days.forEachIndexed { i, d ->
             val bh = if (d.kcal == 0) 2.dp.toPx() else (h * d.kcal / max).coerceAtLeast(3.dp.toPx())
-            val over = goal != null && goal > 0 && d.kcal > goal
+            val over = overIsBad && goal != null && goal > 0 && d.kcal > goal
             drawRoundRect(
                 color = when { d.kcal == 0 -> emptyColor; over -> Behind; else -> barColor },
                 topLeft = Offset(i * slot + (slot - barW) / 2, h - bh),

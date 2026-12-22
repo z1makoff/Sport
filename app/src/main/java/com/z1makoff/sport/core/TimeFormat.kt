@@ -2,6 +2,14 @@ package com.z1makoff.sport.core
 
 import kotlin.math.abs
 
+/** Preserve the exact measured result if the visible fields haven't changed. */
+fun editedTimeMs(initial: Long?, minutes: String, seconds: String): Long? {
+    val m = minutes.ifBlank { "0" }.toLongOrNull() ?: return null
+    val s = seconds.ifBlank { "0" }.toLongOrNull() ?: return null
+    if (initial != null && initial / 60000 == m && initial / 1000 % 60 == s) return initial
+    return parseTime("$m:$s")
+}
+
 /** "12:34" or "1:02:03". Seconds are truncated, never rounded up. */
 fun formatTime(ms: Long): String {
     val totalSec = (ms.coerceAtLeast(0) / 1000)

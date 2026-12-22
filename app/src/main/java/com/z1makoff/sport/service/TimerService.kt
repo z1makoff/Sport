@@ -15,6 +15,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.z1makoff.sport.MainActivity
 import com.z1makoff.sport.R
+import com.z1makoff.sport.rest.RestTimer
 import com.z1makoff.sport.core.formatTime
 
 /**
@@ -78,6 +79,8 @@ class TimerService : Service() {
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
+            // Android 12+ may otherwise hold the notification back for up to 10 seconds.
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         if (running) {
             b.setUsesChronometer(true).setShowWhen(true).setWhen(System.currentTimeMillis() - elapsedMs)
                 .setContentText(getString(R.string.notif_running))
@@ -103,6 +106,7 @@ class TimerService : Service() {
             .setShowWhen(true)
             .setWhen(endAtMs)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
     }
 
@@ -120,6 +124,8 @@ class TimerService : Service() {
         private const val EXTRA_END_AT = "end_at"
 
         fun show(context: Context, title: String, elapsedMs: Long, running: Boolean) {
+            // The stopwatch takes ownership of this service and its single notification.
+            RestTimer.stop(context)
             val i = Intent(context, TimerService::class.java)
                 .putExtra(EXTRA_TITLE, title)
                 .putExtra(EXTRA_ELAPSED, elapsedMs)

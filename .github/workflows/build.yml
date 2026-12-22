@@ -25,15 +25,29 @@ jobs:
         run: ./gradlew --no-daemon testDebugUnitTest
 
       - name: Build APK
-        run: ./gradlew --no-daemon assembleDebug
+        run: ./gradlew --no-daemon assembleRelease
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk sport.apk
+        run: cp app/build/outputs/apk/release/app-release.apk sport.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: sport-apk
           path: sport.apk
+
+      - name: Build on-device checks
+        if: github.event_name == 'pull_request'
+        run: |
+          ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest
+          mkdir checks
+          cp app/build/outputs/apk/debug/app-debug.apk checks/debug.apk
+          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk checks/checks.apk
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request'
+        with:
+          name: checks-apk
+          path: checks
 
       - name: Publish release
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
@@ -44,3 +58,86 @@ jobs:
           body: Сборка из ${{ github.sha }}. Скачай sport.apk и установи поверх прошлой версии.
           files: sport.apk
           make_latest: true
+
+  # The build that is on the owner's phone (0.1.33). Set PHONE_COMMIT to the new commit after each install.
+  phone:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      PHONE_COMMIT: dcfd199f4d50b8750a8e251ac1687780c90057b3
+      PHONE_BUILD: 33
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PHONE_COMMIT }}
+
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: phone.apk
+          key: phone-${{ env.PHONE_COMMIT }}
+
+      - uses: actions/setup-java@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          GITHUB_RUN_NUMBER=$PHONE_BUILD ./gradlew --no-daemon assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk phone.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phone-apk
+          path: phone.apk
+
+  # Updates the published build and the one from the phone to the new one on an emulator
+  # and goes through the main screens. Screenshots are kept with the run.
+  smoke:
+    if: github.event_name == 'pull_request'
+    needs: [build, phone]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: sport-apk
+          path: new
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: phone-apk
+          path: phone
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: checks-apk
+          path: checks
+
+      - name: Last published APK
+        run: gh release download --pattern sport.apk --dir old
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          script: bash .github/smoke.sh old/sport.apk phone/phone.apk new/sport.apk checks/debug.apk checks/checks.apk
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-screens
+          path: smoke

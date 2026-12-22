@@ -52,6 +52,8 @@ import com.z1makoff.sport.strength.DayExerciseEntity
 import com.z1makoff.sport.strength.EntryEntity
 import com.z1makoff.sport.strength.SessionEntity
 import com.z1makoff.sport.strength.StrengthDao
+import com.z1makoff.sport.ui.LocalUndo
+import com.z1makoff.sport.strength.startWeight
 import com.z1makoff.sport.ui.formatDay
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -75,11 +77,14 @@ fun StrengthDayScreen(dao: StrengthDao, dayId: Long, onOpenSession: (Long) -> Un
     val entries by entriesFlow.collectAsStateWithLifecycle(initialValue = emptyMap())
     val draftId by draftFlow.collectAsStateWithLifecycle(initialValue = null)
     val scope = rememberCoroutineScope()
+    val undo = LocalUndo.current
     var starting by remember { mutableStateOf(false) }
     var showRename by remember { mutableStateOf(false) }
     var planDialog by remember { mutableStateOf<PlanDialog?>(null) }
-    // Weights used last time: the plan shows those, not the original numbers.
-    val lastWeights = sessions.firstOrNull()?.let { entries[it.id] }.orEmpty().associate { it.name to it.weightKg }
+    val previous = sessions.firstOrNull()
+    val lastEntries = previous?.let { entries[it.id] }.orEmpty()
+    fun startWeight(ex: DayExerciseEntity) =
+        ex.startWeight(previous?.startedAt, lastEntries.firstOrNull { it.name == ex.name })
 
     Scaffold(
         topBar = {
@@ -139,7 +144,12 @@ fun StrengthDayScreen(dao: StrengthDao, dayId: Long, onOpenSession: (Long) -> Un
                             ) {
                                 Column(Modifier.weight(1f)) {
                                     Text(ex.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                                    val w = if (ex.name in lastWeights) lastWeights[ex.name] else ex.weightKg
+                                    val w = startWeight(ex)
+                                    val last = lastEntries.firstOrNull { it.name == ex.name }
+                                    if (last != null && last.weightKg != w) {
+                                        Text("Прошлый раз · ${formatWeight(last.weightKg)}",
+                                            style = MaterialTheme.typography.bodySmall)
+                                    }
                                     Text(
                                         "${planLabel(ex.targetReps, ex.sets)} · ${formatWeight(w)} · отдых ${formatRest(ex.restSec)}",
                                         style = MaterialTheme.typography.bodySmall,
@@ -196,6 +206,8 @@ fun StrengthDayScreen(dao: StrengthDao, dayId: Long, onOpenSession: (Long) -> Un
             }
             items(sessions, key = { it.id }) { s ->
                 SessionCard(s, entries[s.id].orEmpty()) { onOpenSession(s.id) }
+                com.z1makoff.sport.health.SessionLink(s.startedAt, s.durationMs ?: s.finishedAt?.minus(s.startedAt) ?: 0L,
+                    entries[s.id].orEmpty().flatMap { com.z1makoff.sport.health.SetMarks.ends(it.setTimes) })
             }
         }
     }
@@ -227,6 +239,7 @@ fun StrengthDayScreen(dao: StrengthDao, dayId: Long, onOpenSession: (Long) -> Un
                             DayExerciseEntity(
                                 dayId = dayId,
                                 position = pos,
+                                weightEditedAt = System.currentTimeMillis(),
                                 name = form.name,
                                 targetReps = form.targetReps,
                                 sets = form.sets,
@@ -243,7 +256,7 @@ fun StrengthDayScreen(dao: StrengthDao, dayId: Long, onOpenSession: (Long) -> Un
                     name = dlg.exercise.name,
                     targetReps = dlg.exercise.targetReps,
                     sets = dlg.exercise.sets,
-                    weightKg = dlg.exercise.weightKg,
+                    weightKg = startWeight(dlg.exercise),
                     restSec = dlg.exercise.restSec,
                 ),
                 canDelete = true,
@@ -251,12 +264,14 @@ fun StrengthDayScreen(dao: StrengthDao, dayId: Long, onOpenSession: (Long) -> Un
                 onSave = { form ->
                     planDialog = null
                     scope.launch {
+                        val changed = form.weightKg != startWeight(dlg.exercise) || form.name != dlg.exercise.name
                         dao.updateDayExercise(
                             dlg.exercise.copy(
+                                weightEditedAt = if (changed) System.currentTimeMillis() else dlg.exercise.weightEditedAt,
                                 name = form.name,
                                 targetReps = form.targetReps,
                                 sets = form.sets,
-                                weightKg = form.weightKg,
+                                weightKg = if (changed) form.weightKg else dlg.exercise.weightKg,
                                 restSec = form.restSec,
                             )
                         )
@@ -264,7 +279,10 @@ fun StrengthDayScreen(dao: StrengthDao, dayId: Long, onOpenSession: (Long) -> Un
                 },
                 onDelete = {
                     planDialog = null
-                    scope.launch { dao.deleteDayExercise(dlg.exercise.id) }
+                    scope.launch {
+                        dao.deleteDayExercise(dlg.exercise.id)
+                        undo.show("Упражнение удалено") { dao.insertDayExercise(dlg.exercise) }
+                    }
                 },
             )
         }
