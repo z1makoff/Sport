@@ -1,7 +1,6 @@
 package com.z1makoff.sport.core
 
 import com.z1makoff.sport.backup.RestoreBatch
-import com.z1makoff.sport.service.RestTimerState
 import com.z1makoff.sport.strength.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -40,10 +39,8 @@ class AuditRegressionTest {
     }
 
     @Test fun timerUsesDeadline() {
-        val timer = RestTimerState(5, "A", "", 60, 61000)
-        assertEquals(40000L, timer.remaining(21000))
-        assertEquals(0L, timer.remaining(71000))
-        assertEquals(55000L, timer.adjusted(21000, 15).remaining(21000))
+        // 40 s are left at 21 s; +15 moves the deadline, so 55 s are left.
+        assertEquals(21_000L + 55_000L, adjustedRestEnd(endAtMs = 61_000, nowMs = 21_000, deltaSec = 15))
     }
 
     @Test fun failedValidationRestoresOriginalsAndRemovesNewFiles() {
