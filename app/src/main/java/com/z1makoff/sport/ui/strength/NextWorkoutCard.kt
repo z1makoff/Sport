@@ -52,6 +52,7 @@ import com.z1makoff.sport.core.sessionDurationMs
 import com.z1makoff.sport.rest.RestTimer
 import com.z1makoff.sport.strength.DaySummary
 import com.z1makoff.sport.strength.StrengthDao
+import com.z1makoff.sport.strength.startWeight
 import com.z1makoff.sport.ui.formatDay
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -110,10 +111,11 @@ private suspend fun nextWorkout(dao: StrengthDao, days: List<DaySummary>): NextW
     val plan = plans[day.id].orEmpty()
     val now = System.currentTimeMillis()
     // The same weights the workout will start with.
-    val last = dao.previousSession(day.id, now, 0)?.let { dao.entriesOnce(it.id) }.orEmpty().associateBy { it.name }
+    val previous = dao.previousSession(day.id, now, 0)
+    val last = previous?.let { dao.entriesOnce(it.id) }.orEmpty().associateBy { it.name }
     val history = dao.entriesBefore(now, 0).map { e -> LiftResult(e.name, e.weightKg, parseReps(e.reps).sumOf { it ?: 0 }) }
     val chase = plan.firstNotNullOfOrNull { ex ->
-        val kg = last[ex.name].let { if (it != null) it.weightKg else ex.weightKg }
+        val kg = ex.startWeight(previous?.startedAt, last[ex.name])
         (recordState(history, ex.name, kg, 0) as? RecordState.Chase)?.let { Triple(ex.name, it.best, kg) }
     }
     return NextWorkout(

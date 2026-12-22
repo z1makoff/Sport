@@ -1,6 +1,7 @@
 package com.z1makoff.sport.backup
 
 import com.z1makoff.sport.core.RemoteFile
+import com.z1makoff.sport.core.mediaSha256
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -64,13 +65,16 @@ class DriveApi(private val token: String) {
         var q = "${quote(folderId)} in parents and trashed = false"
         if (foldersOnly) q += " and mimeType = 'application/vnd.google-apps.folder'"
         do {
-            var url = "$api/files?q=${enc(q)}&spaces=drive&pageSize=1000&fields=${enc("nextPageToken,files(id,name,size)")}"
+            var url = "$api/files?q=${enc(q)}&spaces=drive&pageSize=1000&fields=${enc("nextPageToken,files(id,name,size,sha256Checksum)")}"
             if (page != null) url += "&pageToken=${enc(page)}"
             val res = json(open(url))
             val files = res.optJSONArray("files")
             if (files != null) for (i in 0 until files.length()) {
                 val f = files.getJSONObject(i)
-                out += RemoteFile(f.getString("id"), f.getString("name"), f.optString("size", "0").toLongOrNull() ?: 0L)
+                out += RemoteFile(
+                    f.getString("id"), f.getString("name"), f.optLong("size", 0L),
+                    f.optString("sha256Checksum").takeIf { it.length == 64 }?.lowercase(),
+                )
             }
             page = res.optString("nextPageToken").takeIf { it.isNotEmpty() }
         } while (page != null)
@@ -90,9 +94,12 @@ class DriveApi(private val token: String) {
     }
 
     /** Uploads [file] as a new Drive file (resumable upload, works for big videos). Returns its id. */
-    fun uploadFile(folderId: String, name: String, file: File, mime: String = mimeOf(name)): String {
+    fun uploadFile(
+        folderId: String, name: String, file: File, mime: String = mimeOf(name),
+        expectedSha256: String? = null,
+    ): String {
         val meta = JSONObject().put("name", name).put("parents", org.json.JSONArray().put(folderId))
-        val start = open("$upload/files?uploadType=resumable&fields=id", "POST").apply {
+        val start = open("$upload/files?uploadType=resumable&fields=id,sha256Checksum", "POST").apply {
             setRequestProperty("X-Upload-Content-Type", mime)
             setRequestProperty("X-Upload-Content-Length", file.length().toString())
         }
@@ -110,22 +117,30 @@ class DriveApi(private val token: String) {
             setFixedLengthStreamingMode(file.length())
         }
         put.outputStream.use { out -> file.inputStream().use { it.copyTo(out, 64 * 1024) } }
-        return json(put).getString("id")
+        val uploaded = json(put)
+        val id = uploaded.getString("id")
+        if (expectedSha256 != null && !expectedSha256.equals(uploaded.optString("sha256Checksum"), ignoreCase = true)) {
+            // The file may have changed after the manifest was prepared.
+            runCatching { delete(id) }
+            throw IOException("Не удалось подтвердить целостность файла $name в Google Drive")
+        }
+        return id
     }
 
     /** Streams a file's content into [dest] (via a temporary file, so a broken download leaves nothing). */
-    fun download(id: String, dest: File) {
-        val c = check(open("$api/files/${enc(id)}?alt=media").apply { readTimeout = 120_000 })
+    fun download(file: RemoteFile, dest: File) {
+        val c = check(open("$api/files/${enc(file.id)}?alt=media").apply { readTimeout = 120_000 })
         dest.parentFile?.mkdirs()
         val tmp = File(dest.path + ".part")
         try {
             c.inputStream.use { input: InputStream -> tmp.outputStream().use { input.copyTo(it, 64 * 1024) } }
+            if (tmp.length() != file.size || (file.sha256 != null && !file.sha256.equals(mediaSha256(tmp), ignoreCase = true))) {
+                throw IOException("Повреждён файл резервной копии ${file.name}")
+            }
+            if (!tmp.renameTo(dest)) throw IOException("Cannot write ${dest.name}")
         } finally {
             c.disconnect()
-        }
-        if (!tmp.renameTo(dest)) {
-            dest.delete()
-            if (!tmp.renameTo(dest)) throw IOException("Cannot write ${dest.name}")
+            tmp.delete()
         }
     }
 

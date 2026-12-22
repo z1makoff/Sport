@@ -9,13 +9,19 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [WorkoutEntity::class, ExerciseEntity::class, AttemptEntity::class, RunEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class SportDatabase : RoomDatabase() {
     abstract fun dao(): SportDao
 
     companion object {
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("UPDATE workouts SET name='Pull-Ups' WHERE name='Pull ups'")
+                db.execSQL("DELETE FROM exercises WHERE name='Latheral raise' AND workout_id IN (SELECT id FROM workouts WHERE name='Pull-Ups')")
+            }
+        }
         /** v2: the «Бег» section. Existing workouts and attempts are kept. */
         private val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -34,9 +40,9 @@ abstract class SportDatabase : RoomDatabase() {
             }
         }
 
-        fun create(context: Context): SportDatabase =
-            Room.databaseBuilder(context, SportDatabase::class.java, "sport.db")
-                .addMigrations(MIGRATION_1_2)
+        fun create(context: Context, name: String = "sport.db"): SportDatabase =
+            Room.databaseBuilder(context, SportDatabase::class.java, name)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }

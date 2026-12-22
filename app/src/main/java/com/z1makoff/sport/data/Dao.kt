@@ -22,6 +22,7 @@ abstract class SportDao {
         """
         SELECT w.id, w.name, MIN(a.total_ms) AS best_ms, COUNT(a.id) AS attempts, MAX(a.started_at) AS last_at
         FROM workouts w LEFT JOIN attempts a ON a.workout_id = w.id
+        WHERE EXISTS (SELECT 1 FROM exercises e WHERE e.workout_id = w.id) OR w.name != 'Pull-Ups'
         GROUP BY w.id ORDER BY w.created_at
         """
     )

@@ -41,7 +41,7 @@ import com.z1makoff.sport.core.WeightDirection
 import com.z1makoff.sport.core.formatKg
 import com.z1makoff.sport.core.formatKgDelta
 import com.z1makoff.sport.core.isGoodChange
-import com.z1makoff.sport.goals.Goals
+import com.z1makoff.sport.body.goals
 import com.z1makoff.sport.ui.LocalUndo
 import com.z1makoff.sport.ui.theme.Ahead
 import com.z1makoff.sport.ui.theme.Behind
@@ -58,7 +58,6 @@ fun TodayCheckInCard(body: BodyDao, onSelfie: () -> Unit) {
     val scope = rememberCoroutineScope()
     val undo = LocalUndo.current
     val today = LocalDate.now()
-    val goals by remember(context) { Goals.state(context) }.collectAsStateWithLifecycle()
     val weightsFlow = remember(body) { body.weights() }
     val mealsFlow = remember(body) { body.meals() }
     val selfiesFlow = remember(body) { body.selfies() }
@@ -68,6 +67,7 @@ fun TodayCheckInCard(body: BodyDao, onSelfie: () -> Unit) {
     val meals by mealsFlow.collectAsStateWithLifecycle(emptyList())
     val selfies by selfiesFlow.collectAsStateWithLifecycle(emptyList())
     val settings by settingsFlow.collectAsStateWithLifecycle(null)
+    val goals = settings.goals()
     val recent by recentFlow.collectAsStateWithLifecycle(emptyList())
 
     var weightDialog by remember { mutableStateOf(false) }
@@ -141,6 +141,7 @@ fun TodayCheckInCard(body: BodyDao, onSelfie: () -> Unit) {
                     }
                 }
             }
+            com.z1makoff.sport.health.TodayHealth(kcal)
         }
     }
 
@@ -156,7 +157,7 @@ fun TodayCheckInCard(body: BodyDao, onSelfie: () -> Unit) {
                 scope.launch {
                     body.deleteWeight(d.toString())
                     weightDialog = false
-                    if (old != null) undo.show("Вес удалён") { body.upsertWeight(old) }
+                    if (old != null) undo.show("Вес удалён") { body.setWeight(d, old.kg) }
                 }
             },
         )

@@ -105,6 +105,8 @@ import com.z1makoff.sport.core.restHint
 import com.z1makoff.sport.core.sessionDurationMs
 import com.z1makoff.sport.core.stepReps
 import com.z1makoff.sport.core.stepWeight
+import com.z1makoff.sport.health.PulseBar
+import com.z1makoff.sport.health.SetMarks
 import com.z1makoff.sport.rest.RestState
 import com.z1makoff.sport.rest.RestTimer
 import com.z1makoff.sport.strength.EntryEntity
@@ -117,6 +119,8 @@ import com.z1makoff.sport.ui.hapticTick
 import com.z1makoff.sport.ui.theme.Ahead
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** What is on screen for one exercise: the saved row plus the text as typed. */
 private data class EntryUi(val entry: EntryEntity, val weightText: String, val reps: List<String>) {
@@ -156,6 +160,8 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
     var history by remember { mutableStateOf<List<LiftResult>>(emptyList()) }
     // The exercise opened by hand or by finishing the one before it; NONE = the first one with sets left.
     var openId by rememberSaveable { mutableLongStateOf(NONE) }
+    var closing by remember { mutableStateOf(false) }
+    val writes = remember { Mutex() }
     var askBodyWeight by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     var confirmDelete by remember { mutableStateOf(false) }
@@ -212,6 +218,11 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
         }
     }
 
+    // One edit at a time, and the workout closes only after the last one has reached the database.
+    fun write(action: suspend () -> Unit) {
+        if (!closing) scope.launch { writes.withLock { action() } }
+    }
+
     fun startRest(label: String, hint: String, restSec: Int, source: String? = null) {
         if (restSec <= 0) return
         if (Build.VERSION.SDK_INT >= 33 && !pendingNotifAsked) {
@@ -236,30 +247,35 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
 
     fun finishWorkout() {
         val current = session ?: return
-        if (!current.finished) RestTimer.stop(context)
+        if (closing) return
+        closing = true
         scope.launch {
-            if (!current.finished) {
-                val finishNow = System.currentTimeMillis()
-                dao.updateSession(
-                    current.copy(
-                        finished = true,
-                        finishedAt = finishNow,
-                        durationMs = sessionDurationMs(current.startedAt, finishNow),
+            writes.withLock {
+                if (!current.finished) {
+                    RestTimer.stop(context)
+                    val finishNow = System.currentTimeMillis()
+                    dao.updateSession(
+                        current.copy(
+                            finished = true,
+                            finishedAt = finishNow,
+                            durationMs = sessionDurationMs(current.startedAt, finishNow),
+                        )
                     )
-                )
+                }
             }
             onClose()
         }
     }
 
     fun change(index: Int, ui: EntryUi) {
+        if (closing) return
         val (ok, kg) = parseWeight(ui.weightText)
         val entry = ui.entry.copy(
             weightKg = if (ok) kg else ui.entry.weightKg,
             reps = formatReps(ui.reps.map { it.trim().toIntOrNull() }),
         )
         items[index] = ui.copy(entry = entry)
-        scope.launch { dao.updateEntry(entry) }
+        write { dao.updateEntry(entry) }
     }
 
     fun record(ui: EntryUi) = recordState(history, ui.entry.name, ui.entry.weightKg, ui.totalReps)
@@ -332,7 +348,10 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
     ) { pad ->
         if (s == null) return@Scaffold
         Column(Modifier.fillMaxSize().padding(pad).imePadding()) {
-            if (!s.finished) SetsProgress(done = doneSets, total = plannedSets)
+            if (!s.finished) {
+                SetsProgress(done = doneSets, total = plannedSets)
+                PulseBar(restActive)
+            }
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -350,7 +369,7 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
                                 if (ok) {
                                     val upd = s.copy(bodyWeightKg = kg)
                                     session = upd
-                                    scope.launch {
+                                    write {
                                         dao.updateSession(upd)
                                         // The same number goes to the weight log and its chart.
                                         if (kg != null && kg >= 20.0) body.setWeight(sessionDate(s.startedAt), kg)
@@ -425,7 +444,15 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
         }
     }
 
-    if (confirmFinish) {
+    if (confirmFinish && doneSets == 0) {
+        AlertDialog(
+            onDismissRequest = { confirmFinish = false },
+            title = { Text("Нет записанных подходов") },
+            text = { Text("Запиши хотя бы один подход или удали тренировку.") },
+            confirmButton = { TextButton(onClick = { confirmFinish = false }) { Text("Продолжить") } },
+            dismissButton = { TextButton(onClick = { confirmFinish = false; confirmDelete = true }) { Text("Удалить") } },
+        )
+    } else if (confirmFinish) {
         AlertDialog(
             onDismissRequest = { confirmFinish = false },
             title = { Text(if (allDone) "$dayName: всё сделано" else "Завершить тренировку?") },
@@ -470,7 +497,10 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
                 TextButton(onClick = {
                     confirmDelete = false
                     RestTimer.stop(context)
-                    scope.launch { dao.deleteSession(sessionId); onClose() }
+                    if (!closing) {
+                        closing = true
+                        scope.launch { writes.withLock { dao.deleteSession(sessionId) }; onClose() }
+                    }
                 }) { Text("Удалить") }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Отмена") } },
@@ -485,7 +515,7 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
                 onDismiss = { exerciseDialog = null },
                 onSave = { form ->
                     exerciseDialog = null
-                    scope.launch {
+                    write {
                         val pos = (items.maxOfOrNull { it.entry.position } ?: -1) + 1
                         val fresh = EntryEntity(
                             sessionId = sessionId,
@@ -530,12 +560,12 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
                         weightText = form.weightKg?.let { formatKg(it) } ?: "",
                         reps = currentReps,
                     )
-                    scope.launch { dao.updateEntry(updatedEntry) }
+                    write { dao.updateEntry(updatedEntry) }
                 },
                 onDelete = {
                     exerciseDialog = null
                     val removed = items.removeAt(dlg.index)
-                    scope.launch {
+                    write {
                         dao.deleteEntry(removed.entry.id)
                         undo.show("Упражнение удалено") {
                             dao.insertEntry(removed.entry)
@@ -719,7 +749,10 @@ private fun OpenExerciseCard(
     var typeWeight by remember { mutableStateOf(false) }
     var typeReps by remember { mutableStateOf(false) }
 
-    fun withSet(index: Int, value: String) = ui.copy(reps = ui.reps.toMutableList().also { it[index] = value })
+    fun withSet(index: Int, value: String) = ui.copy(
+        entry = e.copy(setTimes = SetMarks.update(e.setTimes, index, value.isNotBlank(), System.currentTimeMillis())),
+        reps = ui.reps.toMutableList().also { it[index] = value },
+    )
     fun setWeight(kg: Double?) = onChange(ui.copy(weightText = kg?.let { formatKg(it) } ?: ""))
 
     Card(
@@ -806,6 +839,17 @@ private fun OpenExerciseCard(
                 ) {
                     Text("Записать подход ${nextSet + 1}", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 }
+                // Optional: with a start time the set goes to Health Connect as a segment of its own.
+                val started = SetMarks.start(e.setTimes, nextSet) != null
+                TextButton(
+                    onClick = {
+                        val now = if (started) null else System.currentTimeMillis()
+                        onChange(ui.copy(entry = e.copy(setTimes = SetMarks.begin(e.setTimes, nextSet, now))))
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (started) "Идёт подход ${nextSet + 1} · отменить отсчёт" else "Засечь подход ${nextSet + 1}")
+                }
             } else {
                 OutlinedButton(
                     onClick = { onChange(ui.copy(reps = ui.reps + "")) },
@@ -838,7 +882,12 @@ private fun OpenExerciseCard(
                     onChange(withSet(i, ""))
                     onSetCleared(i)
                 } else {
-                    onChange(ui.copy(reps = ui.reps.filterIndexed { j, _ -> j != i }))
+                    onChange(
+                        ui.copy(
+                            entry = e.copy(setTimes = SetMarks.remove(e.setTimes, i)),
+                            reps = ui.reps.filterIndexed { j, _ -> j != i },
+                        )
+                    )
                 }
             }),
         )

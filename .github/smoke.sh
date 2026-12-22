@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Usage: smoke.sh <published.apk> <new.apk>
+# Usage: smoke.sh <published.apk> <phone.apk> <new.apk> <debug.apk> <checks.apk>
+# phone.apk is the build that is on the owner's phone: updating it must keep every record.
 set -euo pipefail
 PKG=com.z1makoff.sport
 mkdir -p smoke
@@ -61,27 +62,46 @@ fail() {
   exit 1
 }
 
-adb install "$1"
-adb shell am start -W -n "$PKG/.MainActivity"; sleep 6; alive "old build"
-adb install -r "$2"
-adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS
-adb logcat -c
-adb shell am start -W -n "$PKG/.MainActivity"; sleep 6; alive "update"
-shot home; see "Следующая по очереди"; see "Push A"; see "из 3"
+launch() { adb shell am start -W -n "$PKG/.MainActivity"; sleep 6; alive "$1"; }
+allow() { adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS; }
 
-tap "Начать"; shot session
-tap "Записать подход"; shot rest; resting "after a set"
-adb shell input keyevent BACK; sleep 2
+# 1. Over the last published release: the oldest databases still upgrade.
+adb install "$1"; launch "published build"
+adb install -r "$3"; launch "update of the published build"
+see "Следующая по очереди"
+adb uninstall "$PKG"
+
+# 2. Over the build from the phone, with a workout recorded in it.
+adb install "$2"; allow; launch "phone build"
+tap "Pull Day"; tap "Начать тренировку"; tap "Записать подход"; shot phone-build; tap "Завершить"
+adb install -r "$3"; adb logcat -c; launch "update of the phone build"
+shot home; see "Следующая по очереди"; see "Leg Day"; see "1 тренировка из 3"; see "Push Day"
+
+tap "Push Day"; tap "Начать тренировку"; shot session; see "Подключить пульс"; see "Засечь подход 1"
+tap "Завершить"; see "Нет записанных подходов"; tap "Продолжить"
+tap "Записать подход 1"; shot rest; resting "after a set"
+adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; sleep 2
 shot home-rest; resting "after leaving"; alive "rest in background"
 tap "Идёт тренировка"; shot back; resting "back in the workout"
-# Beat the record: three more sets, the last one with two extra reps; the next exercise must open.
+# Beat the record of 29: 6, 6, 6 and then 12; the next exercise must open.
 tap "Записать подход 2"; tap "Записать подход 3"
-see "До рекорда ещё 6 повторов"
-tap "Больше повторов"; tap "Записать подход 4"; shot next
-see "дальше: Брусья"; see "Записать подход 1"; see "рекорд"
+see "До рекорда ещё 12 повторов"
+see "Больше повторов"
+# shellcheck disable=SC2086
+for _ in 1 2 3 4 5 6; do adb shell input tap $XY; sleep 1; done
+tap "Записать подход 4"; shot next
+see "дальше: Dips"; see "Записать подход 1"; see "рекорд"
 tap "Завершить"; shot finish; see "было 29"; tap "Вернуться"
 adb shell input keyevent BACK; sleep 2
-tap "Бег"; shot runs; tap "Тело"; shot body
+tap "Бег"; shot runs; tap "Тело"; shot body; see "82 кг"; see "Google Health"
 tap "Задать цель"; tap "Сохранить"; see "Набираю"
 tap "Еда"; see "Записать еду"; shot food; tap "Селфи"; see "Снять селфи"; shot selfies; alive "tabs"
+# The goal and the workout survive a restart.
+adb shell am force-stop "$PKG"; launch "restart"; see "Идёт тренировка"; tap "Тело"; see "Набираю"
+adb uninstall "$PKG"
+
+# 3. Migrations and backup restore, on temporary databases.
+adb install "$4"; adb install "$5"
+adb shell am instrument -w "$PKG.test/$PKG.BackupChecks" | tee smoke/checks.txt
+grep -q "PASS" smoke/checks.txt
 echo "Smoke test passed"

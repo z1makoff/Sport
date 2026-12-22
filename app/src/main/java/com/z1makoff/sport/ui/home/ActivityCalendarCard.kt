@@ -36,12 +36,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -66,10 +66,11 @@ import com.z1makoff.sport.core.weekTimeBreakdown
 import com.z1makoff.sport.body.BodyDao
 import com.z1makoff.sport.core.formatKg
 import com.z1makoff.sport.data.SportDao
-import com.z1makoff.sport.goals.Goals
+import com.z1makoff.sport.body.goals
 import com.z1makoff.sport.strength.StrengthDao
 import com.z1makoff.sport.ui.theme.Ahead
 import java.time.LocalDate
+import kotlinx.coroutines.launch
 import java.time.YearMonth
 
 private val WEEKDAYS_RU = listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
@@ -111,8 +112,10 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao, bodyDao: 
     val meals by mealsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val selfies by selfiesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
 
-    val context = LocalContext.current
-    val goals by remember(context) { Goals.state(context) }.collectAsStateWithLifecycle()
+    val settingsFlow = remember(bodyDao) { bodyDao.settings() }
+    val settings by settingsFlow.collectAsStateWithLifecycle(initialValue = null)
+    val goals = settings.goals()
+    val scope = rememberCoroutineScope()
     var goalDialog by remember { mutableStateOf(false) }
 
     val today = LocalDate.now()
@@ -408,7 +411,7 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao, bodyDao: 
 
     if (goalDialog) {
         WeeklyGoalDialog(goals.weekly, onDismiss = { goalDialog = false }) {
-            Goals.setWeekly(context, it)
+            scope.launch { bodyDao.setWeeklyGoal(it) }
             goalDialog = false
         }
     }

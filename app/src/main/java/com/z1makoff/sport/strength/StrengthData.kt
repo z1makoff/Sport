@@ -53,7 +53,11 @@ data class DayExerciseEntity(
     @ColumnInfo(name = "weight_kg") val weightKg: Double?,
     /** Rest between sets in seconds; 0 = no rest timer. */
     @ColumnInfo(name = "rest_sec", defaultValue = "120") val restSec: Int = DEFAULT_REST_SEC,
+    @ColumnInfo(name = "weight_edited_at", defaultValue = "0") val weightEditedAt: Long = 0,
 )
+
+fun DayExerciseEntity.startWeight(previousStart: Long?, last: EntryEntity?): Double? =
+    if (last == null || previousStart == null || weightEditedAt > previousStart) weightKg else last.weightKg
 
 @Entity(
     tableName = "sessions",
@@ -87,6 +91,7 @@ data class EntryEntity(
     @ColumnInfo(name = "weight_kg") val weightKg: Double?,
     /** "8,8,8,5"; empty slots for sets not done. */
     val reps: String,
+    @ColumnInfo(name = "set_times", defaultValue = "''") val setTimes: String = "",
     @ColumnInfo(name = "rest_sec", defaultValue = "120") val restSec: Int = DEFAULT_REST_SEC,
 )
 
@@ -149,6 +154,9 @@ abstract class StrengthDao {
     @Query("SELECT * FROM entries WHERE session_id = :sessionId ORDER BY position")
     abstract suspend fun entriesOnce(sessionId: Long): List<EntryEntity>
 
+    @Query("SELECT e.* FROM entries e JOIN sessions s ON s.id=e.session_id WHERE s.finished=1")
+    abstract suspend fun completedEntries(): List<EntryEntity>
+
     /** The finished session of the same day just before this one, for "last time" numbers. */
     @Query(
         """
@@ -209,7 +217,8 @@ abstract class StrengthDao {
     @Transaction
     open suspend fun startSession(dayId: Long, now: Long): Long {
         val plan = dayExercisesOnce(dayId)
-        val prev = previousSession(dayId, now, 0)?.let { entriesOnce(it.id) }.orEmpty()
+        val previous = previousSession(dayId, now, 0)
+        val prev = previous?.let { entriesOnce(it.id) }.orEmpty()
         val id = insertSession(SessionEntity(dayId = dayId, startedAt = now, bodyWeightKg = null, finished = false))
         insertEntries(plan.map { ex ->
             val last = prev.firstOrNull { it.name == ex.name }
@@ -219,7 +228,7 @@ abstract class StrengthDao {
                 name = ex.name,
                 targetReps = ex.targetReps,
                 sets = ex.sets,
-                weightKg = if (last != null) last.weightKg else ex.weightKg,
+                weightKg = ex.startWeight(previous?.startedAt, last),
                 reps = formatReps(List(ex.sets) { null }),
                 restSec = ex.restSec,
             )
@@ -237,14 +246,14 @@ abstract class StrengthDao {
                 DayExerciseEntity(
                     dayId = dayId, position = p, name = e.name,
                     targetReps = e.targetReps, sets = e.sets, weightKg = e.weightKg, restSec = e.restSec,
+                    weightEditedAt = System.currentTimeMillis(),
                 )
             })
             dayId
         }
         for (s in STRENGTH_SEED_HISTORY) {
-            val day = STRENGTH_SEED[s.dayIndex]
-            val sid = insertSession(SessionEntity(dayId = dayIds[s.dayIndex], startedAt = s.millis(), bodyWeightKg = s.bodyWeightKg, finished = true))
-            insertEntries(day.exercises.mapIndexed { p, e ->
+            val sid = insertSession(SessionEntity(dayId = dayIds[if (s.dayIndex == 2) 0 else s.dayIndex], startedAt = s.millis(), bodyWeightKg = s.bodyWeightKg, finished = true))
+            insertEntries(s.exercises.mapIndexed { p, e ->
                 EntryEntity(
                     sessionId = sid, position = p, name = e.name,
                     targetReps = e.targetReps, sets = e.sets, weightKg = e.weightKg, reps = s.reps[p], restSec = e.restSec,
@@ -256,13 +265,63 @@ abstract class StrengthDao {
 
 @Database(
     entities = [StrengthDayEntity::class, DayExerciseEntity::class, SessionEntity::class, EntryEntity::class],
-    version = 2,
+    version = 5,
     exportSchema = false,
 )
 abstract class StrengthDatabase : RoomDatabase() {
     abstract fun dao(): StrengthDao
 
     companion object {
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE entries ADD COLUMN set_times TEXT NOT NULL DEFAULT ''")
+            }
+        }
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val names = mapOf(
+                    "Жим на наклонной скамье" to "Incline Bench Press",
+                    "Брусья" to "Dips",
+                    "Махи в стороны" to "Lateral Raises",
+                    "Отжимания" to "Push-Ups",
+                    "Подъём ног к перекладине" to "Toes to Bar",
+                    "Подтягивания" to "Pull-Ups",
+                    "Тяга в наклоне" to "Bent-Over Rows",
+                    "Подтягивания обратным хватом" to "Chin-Ups",
+                    "Жим стоя" to "Overhead Press",
+                    "Молотки" to "Hammer Curls",
+                    "Жим лёжа" to "Bench Press",
+                )
+                for ((old, name) in names) {
+                    db.execSQL("UPDATE day_exercises SET name=? WHERE name=?", arrayOf(name, old))
+                    db.execSQL("UPDATE entries SET name=? WHERE name=?", arrayOf(name, old))
+                }
+                // Only replace the original three templates. Leave custom plans and drafts alone.
+                val original = db.query("SELECT name FROM days WHERE id IN (1,2,3) ORDER BY id").use {
+                    buildList { while (it.moveToNext()) add(it.getString(0)) }
+                }
+                if (original != listOf("Push A", "Pull", "Push B")) return
+                if (db.query("SELECT 1 FROM sessions WHERE finished=0 AND day_id IN (1,2,3)").use { it.moveToFirst() }) return
+                // Preserve both types of bench press in Push history before reusing day 3 for legs.
+                db.execSQL("UPDATE sessions SET day_id=1 WHERE day_id=3")
+                db.execSQL("DELETE FROM day_exercises WHERE day_id IN (1,2,3)")
+                val now = System.currentTimeMillis()
+                STRENGTH_SEED.forEachIndexed { index, day ->
+                    val id = index + 1
+                    db.execSQL("UPDATE days SET name=?, note=?, position=? WHERE id=?", arrayOf(day.name, day.note, index, id))
+                    day.exercises.forEachIndexed { i, e ->
+                        db.execSQL("INSERT INTO day_exercises(day_id,position,name,target_reps,sets,weight_kg,rest_sec,weight_edited_at) VALUES (?,?,?,?,?,?,?,?)",
+                            arrayOf(id, i, e.name, e.targetReps, e.sets, e.weightKg, e.restSec, now))
+                    }
+                }
+            }
+        }
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE day_exercises ADD COLUMN weight_edited_at INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         /** v2: per-exercise rest time and automatic session duration tracking. */
         private val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -273,9 +332,9 @@ abstract class StrengthDatabase : RoomDatabase() {
             }
         }
 
-        fun create(context: Context): StrengthDatabase =
-            Room.databaseBuilder(context, StrengthDatabase::class.java, "strength.db")
-                .addMigrations(MIGRATION_1_2)
+        fun create(context: Context, name: String = "strength.db"): StrengthDatabase =
+            Room.databaseBuilder(context, StrengthDatabase::class.java, name)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
     }
 }

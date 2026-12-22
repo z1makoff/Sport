@@ -38,8 +38,15 @@ class StrengthTest {
 
     @Test fun seedHistoryMatchesDays() {
         for (s in STRENGTH_SEED_HISTORY) {
-            assertEquals(STRENGTH_SEED[s.dayIndex].exercises.size, s.reps.size)
+            assertEquals(s.exercises.size, s.reps.size)
         }
+        val pushB = STRENGTH_SEED_HISTORY.last { it.dayIndex == 2 }
+        assertEquals(listOf("Push Day", "Pull Day", "Leg Day"), STRENGTH_SEED.map { it.name })
+        assertEquals(listOf("Incline Bench Press", "Pull-Ups", "Squats"), STRENGTH_SEED.map { it.exercises.first().name })
+        assertEquals(listOf(5, 6, 3), STRENGTH_SEED.map { it.exercises.size })
+        assertEquals(listOf(80.0, null, 10.0, null, null, null), pushB.exercises.map { it.weightKg })
+        assertEquals(SeedExercise("Pull-Ups", 10, 3, null, 180), pushB.exercises.last())
+        assertEquals("12,10,7", pushB.reps.last())
     }
 
     @Test fun restAndDurationFormatting() {

@@ -13,6 +13,14 @@ import com.z1makoff.sport.ui.UndoHost
 import com.z1makoff.sport.ui.theme.SportTheme
 
 class MainActivity : ComponentActivity() {
+    override fun onResume() {
+        super.onResume()
+        val sync = com.z1makoff.sport.health.ActivitySync
+        if (sync.status.value.values.any { it.active }) {
+            lifecycleScope.launch { sync.drain(application as SportApp) }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),

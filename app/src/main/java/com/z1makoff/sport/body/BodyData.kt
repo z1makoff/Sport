@@ -14,7 +14,14 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Update
 import androidx.room.Upsert
+import androidx.room.Transaction
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.z1makoff.sport.core.DEFAULT_WEEKLY_GOAL
+import com.z1makoff.sport.core.GoalsState
 import com.z1makoff.sport.core.Meal
+import com.z1makoff.sport.core.WeightDirection
+import com.z1makoff.sport.core.WeightGoal
 import com.z1makoff.sport.core.WeightPoint
 import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
@@ -48,28 +55,74 @@ data class SelfieEntity(
     @ColumnInfo(name = "created_at") val createdAt: Long,
 )
 
-/** Single-row settings: the daily calorie goal. */
+/** Single-row settings: the calorie goal, how many days a week to train and where the weight should go. */
 @Entity(tableName = "settings")
 data class BodySettingsEntity(
     @PrimaryKey val id: Int = 1,
     @ColumnInfo(name = "kcal_goal") val kcalGoal: Int?,
     @ColumnInfo(name = "strength_imported") val strengthImported: Boolean = false,
+    @ColumnInfo(name = "weekly_goal") val weeklyGoal: Int? = null,
+    /** A [WeightDirection] name; null = no goal. */
+    @ColumnInfo(name = "weight_direction") val weightDirection: String? = null,
+    @ColumnInfo(name = "weight_target") val weightTarget: Double? = null,
+)
+
+fun BodySettingsEntity?.goals(): GoalsState = GoalsState(
+    weekly = this?.weeklyGoal?.coerceIn(1, 7) ?: DEFAULT_WEEKLY_GOAL,
+    weight = WeightDirection.entries.firstOrNull { it.name == this?.weightDirection }?.let { WeightGoal(it, this?.weightTarget) },
 )
 
 fun WeightEntity.point() = WeightPoint(LocalDate.parse(date), kg)
 fun MealEntity.meal() = Meal(LocalDate.parse(date), kcal)
 val SelfieEntity.localDate: LocalDate get() = LocalDate.parse(date)
 
+@Entity(tableName = "weight_queue")
+data class WeightChange(@PrimaryKey val date: String, val token: String, val session: String)
+
 @Dao
 abstract class BodyDao {
+    internal var syncSession: () -> String? = { null }
+    @Upsert protected abstract suspend fun queue(change: WeightChange)
+    @Query("SELECT * FROM weight_queue WHERE session = :session ORDER BY date")
+    abstract suspend fun pending(session: String): List<WeightChange>
+    @Query("SELECT * FROM weight_queue WHERE date = :date")
+    abstract suspend fun changeOn(date: String): WeightChange?
+    @Query("DELETE FROM weight_queue WHERE token = :token")
+    abstract suspend fun acknowledge(token: String)
+    @Query("DELETE FROM weight_queue")
+    abstract suspend fun clearQueue()
+    @Query("SELECT date FROM weights WHERE date BETWEEN :start AND :endDate")
+    protected abstract suspend fun dates(start: String, endDate: String): List<String>
+
+    private suspend fun changed(date: String) {
+        val session = syncSession() ?: return
+        queue(WeightChange(date, java.util.UUID.randomUUID().toString(), session))
+    }
+
+    @Transaction
+    open suspend fun queueHistory(start: String, endDate: String): Int {
+        val selected = dates(start, endDate)
+        selected.forEach { changed(it) }
+        return selected.size
+    }
     @Query("SELECT * FROM weights ORDER BY date DESC") abstract fun weights(): Flow<List<WeightEntity>>
+    @Query("SELECT COUNT(*) FROM weights") abstract fun weightInvalidations(): Flow<Int>
     @Query("SELECT * FROM weights WHERE date = :date") abstract suspend fun weightOn(date: String): WeightEntity?
     @Upsert abstract suspend fun upsertWeight(w: WeightEntity)
     @Insert(onConflict = OnConflictStrategy.IGNORE) abstract suspend fun insertWeightsIfMissing(w: List<WeightEntity>)
-    @Query("DELETE FROM weights WHERE date = :date") abstract suspend fun deleteWeight(date: String)
+    @Query("DELETE FROM weights WHERE date = :date") protected abstract suspend fun removeWeight(date: String)
 
-    suspend fun setWeight(date: LocalDate, kg: Double) =
+    @Transaction
+    open suspend fun deleteWeight(date: String) {
+        removeWeight(date)
+        changed(date)
+    }
+
+    @Transaction
+    open suspend fun setWeight(date: LocalDate, kg: Double) {
         upsertWeight(WeightEntity(date.toString(), kg, System.currentTimeMillis()))
+        changed(date.toString())
+    }
 
     @Query("SELECT * FROM meals ORDER BY eaten_at DESC") abstract fun meals(): Flow<List<MealEntity>>
     @Insert abstract suspend fun insertMeal(m: MealEntity): Long
@@ -96,19 +149,42 @@ abstract class BodyDao {
         val s = settingsOnce() ?: BodySettingsEntity(kcalGoal = null)
         upsertSettings(s.copy(kcalGoal = goal))
     }
+
+    @Transaction
+    open suspend fun setWeeklyGoal(days: Int) {
+        val s = settingsOnce() ?: BodySettingsEntity(kcalGoal = null)
+        upsertSettings(s.copy(weeklyGoal = days))
+    }
+
+    @Transaction
+    open suspend fun setWeightGoal(goal: WeightGoal?) {
+        val s = settingsOnce() ?: BodySettingsEntity(kcalGoal = null)
+        upsertSettings(s.copy(weightDirection = goal?.direction?.name, weightTarget = goal?.targetKg))
+    }
 }
 
 @Database(
-    entities = [WeightEntity::class, MealEntity::class, SelfieEntity::class, BodySettingsEntity::class],
-    version = 1,
+    entities = [WeightEntity::class, MealEntity::class, SelfieEntity::class, BodySettingsEntity::class, WeightChange::class],
+    version = 3,
     exportSchema = false,
 )
 abstract class BodyDatabase : RoomDatabase() {
     abstract fun dao(): BodyDao
 
     companion object {
-        fun create(context: Context): BodyDatabase =
-            Room.databaseBuilder(context, BodyDatabase::class.java, "body.db").build()
+        fun create(context: Context, name: String = "body.db"): BodyDatabase =
+            Room.databaseBuilder(context, BodyDatabase::class.java, name)
+                .addMigrations(object : Migration(1, 2) {
+                    override fun migrate(db: SupportSQLiteDatabase) {
+                        db.execSQL("CREATE TABLE IF NOT EXISTS weight_queue (date TEXT NOT NULL PRIMARY KEY, token TEXT NOT NULL, session TEXT NOT NULL)")
+                    }
+                }, object : Migration(2, 3) {
+                    override fun migrate(db: SupportSQLiteDatabase) {
+                        db.execSQL("ALTER TABLE settings ADD COLUMN weekly_goal INTEGER")
+                        db.execSQL("ALTER TABLE settings ADD COLUMN weight_direction TEXT")
+                        db.execSQL("ALTER TABLE settings ADD COLUMN weight_target REAL")
+                    }
+                }).build()
     }
 }
 

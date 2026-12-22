@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.util.Calendar
 import java.util.TimeZone
 
@@ -47,16 +48,54 @@ class BackupPlanTest {
         assertTrue(snapshotsToDelete(listOf(snap(1), snap(2)), zone = utc).isEmpty())
     }
 
-    @Test fun mediaSyncBySize() {
-        val local = listOf(LocalMedia("files/selfies/a.mp4", 10), LocalMedia("files/selfies/b.mp4", 20), LocalMedia("files/selfies/c.jpg", 5))
+    @Test fun mediaSyncBySizeAndChecksum() {
+        val local = listOf(
+            LocalMedia("files/selfies/a.mp4", 10, "a".repeat(64)),
+            LocalMedia("files/selfies/b.mp4", 20, "b".repeat(64)),
+            LocalMedia("files/selfies/c.jpg", 5, "c".repeat(64)),
+        )
         val remote = listOf(
-            RemoteFile("1", "files/selfies/a.mp4", 10),
-            RemoteFile("2", "files/selfies/b.mp4", 19),
+            RemoteFile("1", "files/selfies/a.mp4", 10, "A".repeat(64)),
+            RemoteFile("2", "files/selfies/b.mp4", 19, "b".repeat(64)),
             RemoteFile("3", "files/selfies/old.mp4", 7),
             RemoteFile("4", "../evil", 1),
         )
         assertEquals(listOf("files/selfies/b.mp4", "files/selfies/c.jpg"), mediaToUpload(local, remote).map { it.path })
         assertEquals(listOf("2", "3"), mediaToDownload(remote, local).map { it.id })
+    }
+
+    @Test fun sameSizeRetakeIsDetectedInBothDirections() {
+        val clip = File.createTempFile("sport-retake", ".mp4")
+        try {
+            val path = "files/selfies/2026-12-10.mp4"
+            clip.writeText("abc")
+            val original = RemoteFile("old", path, clip.length(), mediaSha256(clip))
+            assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", original.sha256)
+            clip.writeText("abd")
+            val retake = LocalMedia(path, clip.length(), mediaSha256(clip))
+            assertEquals(original.size, retake.size)
+            val local = listOf(retake)
+            for (remote in listOf(listOf(original), listOf(original.copy(sha256 = null)))) {
+                assertEquals(local, mediaToUpload(local, remote))
+                assertEquals(remote, mediaToDownload(remote, local))
+            }
+            val synced = original.copy(id = "new", sha256 = retake.sha256)
+            assertTrue(mediaToUpload(local, listOf(synced, original)).isEmpty())
+            assertTrue(mediaToDownload(listOf(synced), local).isEmpty())
+        } finally {
+            clip.delete()
+        }
+    }
+
+    @Test fun newRevisionDoesNotShadowLegacySnapshot() {
+        val path = "files/selfies/2026-12-10.mp4"
+        val retake = LocalMedia(path, 3, "a".repeat(64))
+        val old = RemoteFile("old", path, 3, "b".repeat(64))
+        val uploaded = RemoteFile("new", retake.driveName(), 3, retake.sha256)
+        assertTrue(old.name != uploaded.name)
+        assertEquals(old, old.logicalMedia())
+        assertEquals(path, uploaded.logicalMedia().name)
+        assertTrue(mediaToUpload(listOf(retake), listOf(old, uploaded.logicalMedia())).isEmpty())
     }
 
     @Test fun duplicatesKeepNewUpload() {

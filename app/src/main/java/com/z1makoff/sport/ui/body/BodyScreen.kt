@@ -82,7 +82,10 @@ import com.z1makoff.sport.core.timelapseLengthMs
 import com.z1makoff.sport.core.weightGoalLine
 import com.z1makoff.sport.core.weightSummary
 import com.z1makoff.sport.data.SportDao
-import com.z1makoff.sport.goals.Goals
+import com.z1makoff.sport.body.goals
+import com.z1makoff.sport.health.HealthAction
+import com.z1makoff.sport.health.InsightPanel
+import com.z1makoff.sport.health.Insights
 import com.z1makoff.sport.strength.StrengthDao
 import com.z1makoff.sport.ui.LocalUndo
 import com.z1makoff.sport.ui.hapticConfirm
@@ -96,13 +99,13 @@ import kotlinx.coroutines.launch
 
 private enum class Range(val label: String, val days: Int?) { D30("30 дн", 30), D90("90 дн", 90), Y1("Год", 365), All("Всё", null) }
 
-private enum class BodyTab(val label: String) { Weight("Вес"), Food("Еда"), Selfies("Селфи") }
+private enum class BodyTab(val label: String) { Weight("Вес"), Food("Еда"), Selfies("Селфи"), Health("Здоровье") }
 
 private val TIME = DateTimeFormatter.ofPattern("HH:mm")
 
 /**
- * «Тело» in three tabs: weight against its goal, food against the calorie goal, and the selfie strip
- * with the timelapse export. Charts mark training days so you see weight and food next to training.
+ * «Тело» in tabs: weight against its goal, food against the calorie goal, and the selfie strip
+ * with the timelapse export, plus the bracelet data when it is on. Charts mark training days so you see weight and food next to training.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -131,12 +134,16 @@ fun BodyScreen(
     val training = rememberTrainingDays(sport, strength)
     val export by TimelapseExporter.state.collectAsStateWithLifecycle()
 
-    val goals by remember(context) { Goals.state(context) }.collectAsStateWithLifecycle()
+    val goals = settings.goals()
     val direction = goals.weight?.direction
     // Eating above the calorie goal is not a problem when the goal is to gain.
     val overIsBad = direction != WeightDirection.GAIN
 
-    var tab by rememberSaveable { mutableStateOf(BodyTab.Weight) }
+    // The bracelet data has its own tab, there only while some of it is switched on.
+    val healthSources by Insights.selected.collectAsStateWithLifecycle()
+    val tabs = if (healthSources.isEmpty()) BodyTab.entries - BodyTab.Health else BodyTab.entries
+    var chosenTab by rememberSaveable { mutableStateOf(BodyTab.Weight) }
+    val tab = if (chosenTab in tabs) chosenTab else BodyTab.Weight
     val listStates = BodyTab.entries.associateWith { rememberLazyListState() }
     var weightDetails by rememberSaveable { mutableStateOf(false) }
     var weightGoalDialog by remember { mutableStateOf(false) }
@@ -163,12 +170,12 @@ fun BodyScreen(
     Scaffold(
         topBar = {
             Column {
-                TopAppBar(title = { Text("Тело", fontWeight = FontWeight.Bold) })
+                TopAppBar(title = { Text("Тело", fontWeight = FontWeight.Bold) }, actions = { HealthAction(weights) })
                 TabRow(selectedTabIndex = tab.ordinal, containerColor = MaterialTheme.colorScheme.background) {
-                    BodyTab.entries.forEach { b ->
+                    tabs.forEach { b ->
                         Tab(
                             selected = b == tab,
-                            onClick = { tab = b },
+                            onClick = { chosenTab = b },
                             text = { Text(b.label, style = MaterialTheme.typography.titleSmall) },
                             unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -385,6 +392,10 @@ fun BodyScreen(
                 }
             }
 
+            if (tab == BodyTab.Health) {
+                item { InsightPanel(meals, weights) }
+            }
+
             if (tab == BodyTab.Selfies) {
                 // ---------- Selfies & timelapse ----------
                 item {
@@ -467,7 +478,7 @@ fun BodyScreen(
                 scope.launch {
                     body.deleteWeight(d.toString())
                     editWeight = null
-                    if (old != null) undo.show("Вес удалён") { body.upsertWeight(old) }
+                    if (old != null) undo.show("Вес удалён") { body.setWeight(d, old.kg) }
                 }
             },
         )
@@ -503,7 +514,7 @@ fun BodyScreen(
     }
     if (weightGoalDialog) {
         WeightGoalDialog(goals.weight, onDismiss = { weightGoalDialog = false }) {
-            Goals.setWeight(context, it)
+            scope.launch { body.setWeightGoal(it) }
             weightGoalDialog = false
         }
     }

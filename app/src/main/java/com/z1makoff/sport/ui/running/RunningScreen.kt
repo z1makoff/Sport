@@ -57,6 +57,7 @@ import com.z1makoff.sport.core.speedKmh
 import com.z1makoff.sport.core.trend
 import com.z1makoff.sport.core.weekStarts
 import com.z1makoff.sport.core.weeklyDistanceM
+import com.z1makoff.sport.core.tomorrowStart
 import com.z1makoff.sport.data.RunEntity
 import com.z1makoff.sport.data.SportDao
 import com.z1makoff.sport.ui.LocalUndo
@@ -128,10 +129,11 @@ fun RunningScreen(dao: SportDao, bottomBar: @Composable () -> Unit) {
             }
             return@Scaffold
         }
-        val data = remember(list) { list.map { it.data() } }
+        // Keep legacy future dates editable in history but exclude them from all statistics.
+        val now = remember(list) { tomorrowStart(System.currentTimeMillis()) - 1 }
+        val data = remember(list, now) { list.filter { it.startedAt <= now }.map { it.data() } }
         val totals = remember(data) { runTotals(data) }
         val records = remember(data) { paceRecordIds(data) }
-        val now = remember(data) { System.currentTimeMillis() }
         LazyColumn(
             Modifier.fillMaxSize().padding(pad),
             contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp),
@@ -194,6 +196,7 @@ fun RunningScreen(dao: SportDao, bottomBar: @Composable () -> Unit) {
             item { Text("История", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
             items(list, key = { it.id }) { r ->
                 RunRow(r, isPaceRecord = r.id in records, isBestPace = r.id == totals.fastest?.id) { dialog = RunDialog.Fix(r) }
+                com.z1makoff.sport.health.SessionLink(r.startedAt, r.durationMs)
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
             }
         }

@@ -15,6 +15,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.z1makoff.sport.MainActivity
 import com.z1makoff.sport.R
+import com.z1makoff.sport.rest.RestTimer
 import com.z1makoff.sport.core.formatTime
 
 /**
@@ -123,6 +124,8 @@ class TimerService : Service() {
         private const val EXTRA_END_AT = "end_at"
 
         fun show(context: Context, title: String, elapsedMs: Long, running: Boolean) {
+            // The stopwatch takes ownership of this service and its single notification.
+            RestTimer.stop(context)
             val i = Intent(context, TimerService::class.java)
                 .putExtra(EXTRA_TITLE, title)
                 .putExtra(EXTRA_ELAPSED, elapsedMs)

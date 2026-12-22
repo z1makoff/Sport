@@ -181,6 +181,7 @@ private fun ActiveView(vm: RunViewModel, onClose: () -> Unit) {
     val rest = vm.restUntilMs
     Column(Modifier.fillMaxSize()) {
         TopRow(vm.name, onClose)
+        com.z1makoff.sport.health.PulseBar(rest != null && !paused)
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
