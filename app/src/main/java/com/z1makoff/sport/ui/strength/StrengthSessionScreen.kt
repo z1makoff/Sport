@@ -98,6 +98,7 @@ import com.z1makoff.sport.core.formatWeight
 import com.z1makoff.sport.core.parseReps
 import com.z1makoff.sport.core.parseWeight
 import com.z1makoff.sport.core.planBeaten
+import com.z1makoff.sport.core.heavierBodyProgress
 import com.z1makoff.sport.core.LoadHint
 import com.z1makoff.sport.core.PastLift
 import com.z1makoff.sport.core.loadHint
@@ -477,6 +478,10 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
                         RecordState.FirstTime -> null
                     }
                 }
+                val heavierBody = items.mapNotNull { ui ->
+                    heavierBodyProgress(ui.entry.name, past[ui.entry.name].orEmpty(), ui.entry.weightKg, s?.bodyWeightKg, ui.totalReps)
+                        ?.let { "${ui.entry.name}: столько же повторов, а вес тела с поясом больше на ${formatKg(it)} кг" }
+                }
                 val heavier = items.filter { ui -> planBeaten(ui.entry.targetReps, ui.entry.sets, ui.reps.map { it.toIntOrNull() }) }
                 Column(
                     Modifier.verticalScroll(rememberScrollState()),
@@ -486,6 +491,10 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
                     if (records.isNotEmpty()) {
                         Text("Рекорды", color = Ahead, fontWeight = FontWeight.Bold)
                         records.forEach { Text(it) }
+                    }
+                    if (heavierBody.isNotEmpty()) {
+                        Text("Сильнее с учётом веса тела", color = Ahead, fontWeight = FontWeight.Bold)
+                        heavierBody.forEach { Text(it) }
                     }
                     if (heavier.isNotEmpty()) {
                         Text("План выполнен, в следующий раз можно добавить вес: " + heavier.joinToString(", ") { it.entry.name })

@@ -54,6 +54,7 @@ fun SportNav(dao: SportDao, strength: StrengthDao, body: BodyDao) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         NextWorkoutCard(
                             dao = strength,
+                            sport = dao,
                             onOpenSession = { nav.navigate("strength-session/$it") },
                             onOpenDay = { nav.navigate("strength/$it") },
                         )

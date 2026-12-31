@@ -16,8 +16,30 @@ data class AttemptActivity(
     @ColumnInfo(name = "total_ms") val totalMs: Long,
 )
 
+/** One exercise name of a timed workout, to tell what muscles it loads. */
+data class WorkoutExerciseName(
+    @ColumnInfo(name = "workout_id") val workoutId: Long,
+    val name: String,
+)
+
+/** A timed attempt with its workout id, for the week plan. */
+data class AttemptOfWorkout(
+    @ColumnInfo(name = "workout_id") val workoutId: Long,
+    @ColumnInfo(name = "workout_name") val workoutName: String,
+    @ColumnInfo(name = "started_at") val startedAt: Long,
+)
+
 @Dao
 abstract class SportDao {
+    @Query("SELECT workout_id, name FROM exercises")
+    abstract fun exerciseNames(): Flow<List<WorkoutExerciseName>>
+
+    @Query("SELECT a.workout_id, w.name AS workout_name, a.started_at FROM attempts a JOIN workouts w ON w.id = a.workout_id WHERE a.started_at >= :since")
+    abstract fun attemptsSince(since: Long): Flow<List<AttemptOfWorkout>>
+
+    @Query("SELECT * FROM runs WHERE started_at >= :since")
+    abstract fun runsSince(since: Long): Flow<List<RunEntity>>
+
     @Query(
         """
         SELECT w.id, w.name, MIN(a.total_ms) AS best_ms, COUNT(a.id) AS attempts, MAX(a.started_at) AS last_at
