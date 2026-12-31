@@ -188,6 +188,7 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao, bodyDao: 
                             when {
                                 !loaded -> ""
                                 weekDone >= goals.weekly -> "Цель недели выполнена"
+                                weekLoadState != null -> weekPlanText(weekLoadState, weekPlan(goals.weekly))
                                 periodTime.totalMs > 0L -> "На этой неделе · ${formatDuration(periodTime.totalMs)}"
                                 else -> "На этой неделе"
                             },
@@ -282,11 +283,6 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao, bodyDao: 
                 }
                 val load = weekLoadState
                 if (loaded && load != null) {
-                    Text(
-                        weekPlanText(load, weekPlan(goals.weekly)),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                     weekLoadText(weekActs.orEmpty(), today)?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

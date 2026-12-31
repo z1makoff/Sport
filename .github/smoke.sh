@@ -37,6 +37,13 @@ see() {
   done
   echo "Not on screen: $1"; fail
 }
+# Like see, but scrolls the screen up once when the text is below the fold.
+see_below() {
+  XY=$(find_xy "$1")
+  [ -n "$XY" ] && return 0
+  adb shell input swipe 540 1600 540 900 300; sleep 2
+  see "$1"
+}
 tap() {
   see "$1"
   # shellcheck disable=SC2086
@@ -75,7 +82,7 @@ adb uninstall "$PKG"
 adb install "$2"; allow; launch "phone build"
 tap "Pull Day"; tap "Начать тренировку"; tap "Записать подход"; shot phone-build; tap "Завершить"
 adb install -r "$3"; adb logcat -c; launch "update of the phone build"
-shot home; see "Следующая по очереди"; see "Leg Day"; see "1 тренировка из 3"; see "Push Day"
+shot home; see "Следующая по очереди"; see "Leg Day"; see "1 тренировка из 3"; see_below "Push Day"
 
 tap "Push Day"; tap "Начать тренировку"; shot session; see "Подключить пульс"; see "Засечь подход 1"
 tap "Завершить"; see "Нет записанных подходов"; tap "Продолжить"
