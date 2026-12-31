@@ -8,6 +8,8 @@ import android.bluetooth.le.*
 import android.content.*
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.SystemClock
+import com.z1makoff.sport.core.pulseUnreliable
 import android.os.ParcelUuid
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -22,21 +24,32 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
 @Composable
-internal fun PulseBar(rest:Boolean) {
+internal fun PulseBar(rest:Boolean, restDone:Boolean=false, gym:Boolean=true) {
     val context=LocalContext.current
     val service=remember { Intent(context,PulseService::class.java) }
     val state by PulseService.state.collectAsState()
+    val restStart by PulseService.restStartedAt.collectAsState()
     var open by remember { mutableStateOf(false) }
     LaunchedEffect(rest) { PulseService.resting.value=rest }
+    LaunchedEffect(restDone) { PulseService.restDone.value=restDone }
+    LaunchedEffect(gym) { PulseService.voice.value=gym }
     DisposableEffect(Unit) {
         onDispose {
             PulseService.resting.value=false
+            PulseService.restDone.value=false
+            PulseService.voice.value=true
             context.stopService(service)
         }
     }
+    // The wrist reads low during a set and the first minute after it: dim the number and say so.
+    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(rest,restStart) { while (rest) { now=SystemClock.elapsedRealtime(); delay(1000) } }
+    val restMs=if (rest && restStart>0) now-restStart else 0L
+    val dim=gym && state.bpm!=null && pulseUnreliable(true,rest,restMs)
     Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),horizontalArrangement=Arrangement.SpaceBetween) {
         TextButton(onClick={open=true},modifier=Modifier.weight(1f)) {
-            Text("♥  ${state.message}",style=MaterialTheme.typography.titleSmall)
+            Text("♥  ${state.message}" + if (dim) " · на запястье занижает" else "",style=MaterialTheme.typography.titleSmall,
+                color=if (dim) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha=0.6f) else androidx.compose.ui.graphics.Color.Unspecified)
         }
         if (state.active) TextButton(onClick={context.stopService(service)}) { Text("Отключить") }
     }
@@ -93,7 +106,7 @@ internal fun PulseBar(rest:Boolean) {
                 if (note.isNotEmpty()) Text(note)
             }
             OutlinedTextField(threshold,{ threshold=it.filter(Char::isDigit).take(3) },label={Text("Порог, уд/мин")},singleLine=true)
-            Text("Озвучить снижение до выбранного пульса во время отдыха. Пустое поле отключает голос.",style=MaterialTheme.typography.bodySmall)
+            Text("Озвучить снижение до выбранного пульса во время отдыха, но не раньше 60 секунд: сразу после подхода браслет занижает пульс. Если отдых кончился, а пульс выше порога, приложение предложит отдохнуть дольше. Пустое поле отключает голос.",style=MaterialTheme.typography.bodySmall)
         }
     },confirmButton={ TextButton(enabled=threshold.isEmpty() || (threshold.toIntOrNull() ?: 0) in 1..300,onClick={
         prefs.edit().putInt("threshold",threshold.toIntOrNull() ?: 0).apply(); open=false

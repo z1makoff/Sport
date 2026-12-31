@@ -392,6 +392,13 @@ fun BodyScreen(
                 }
             }
 
+            if (tab == BodyTab.Food) {
+                item {
+                    EnergyCard(weights, meals, incomplete = emptySet(), direction = direction, goal = goal, today = today,
+                        onSetGoal = { g -> scope.launch { body.setKcalGoal(g) } })
+                }
+            }
+
             if (tab == BodyTab.Health) {
                 item { InsightPanel(meals, weights) }
             }

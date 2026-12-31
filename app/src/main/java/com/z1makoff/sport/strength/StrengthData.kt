@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
+import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -19,6 +20,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.z1makoff.sport.core.DEFAULT_REST_SEC
 import com.z1makoff.sport.core.STRENGTH_SEED
 import com.z1makoff.sport.core.STRENGTH_SEED_HISTORY
+import com.z1makoff.sport.core.PastLift
+import com.z1makoff.sport.core.parseReps
 import com.z1makoff.sport.core.formatReps
 import com.z1makoff.sport.core.millis
 import kotlinx.coroutines.flow.Flow
@@ -113,6 +116,18 @@ data class FinishedStrengthSummary(
     @ColumnInfo(name = "duration_ms") val durationMs: Long?,
 )
 
+/** An exercise from a finished workout with when it was done and the body weight that day. */
+data class PastEntry(
+    @Embedded val entry: EntryEntity,
+    @ColumnInfo(name = "started_at") val startedAt: Long,
+    @ColumnInfo(name = "body_weight_kg") val bodyWeightKg: Double?,
+)
+
+fun PastEntry.lift() = PastLift(
+    weightKg = entry.weightKg, targetReps = entry.targetReps, sets = entry.sets,
+    reps = parseReps(entry.reps), bodyWeightKg = bodyWeightKg, startedAt = startedAt,
+)
+
 data class SessionBodyWeight(
     @ColumnInfo(name = "started_at") val startedAt: Long,
     @ColumnInfo(name = "body_weight_kg") val bodyWeightKg: Double,
@@ -174,6 +189,16 @@ abstract class StrengthDao {
         """
     )
     abstract suspend fun entriesBefore(before: Long, excludeId: Long): List<EntryEntity>
+
+    /** The same, with dates and body weight, newest first: for load hints and stalls. */
+    @Query(
+        """
+        SELECT e.*, s.started_at, s.body_weight_kg FROM entries e JOIN sessions s ON s.id = e.session_id
+        WHERE s.finished = 1 AND s.id != :excludeId AND s.started_at <= :before
+        ORDER BY s.started_at DESC, e.position
+        """
+    )
+    abstract suspend fun pastEntries(before: Long, excludeId: Long): List<PastEntry>
 
     @Query("SELECT COUNT(*) FROM days") abstract suspend fun dayCount(): Int
     @Query("SELECT COALESCE(MAX(position), -1) FROM days") abstract suspend fun maxDayPosition(): Int

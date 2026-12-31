@@ -98,6 +98,11 @@ import com.z1makoff.sport.core.formatWeight
 import com.z1makoff.sport.core.parseReps
 import com.z1makoff.sport.core.parseWeight
 import com.z1makoff.sport.core.planBeaten
+import com.z1makoff.sport.core.LoadHint
+import com.z1makoff.sport.core.PastLift
+import com.z1makoff.sport.core.loadHint
+import com.z1makoff.sport.core.loadHintText
+import com.z1makoff.sport.strength.lift
 import com.z1makoff.sport.core.planLabel
 import com.z1makoff.sport.core.recordState
 import com.z1makoff.sport.core.repsSummary
@@ -158,6 +163,8 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
     val items = remember { mutableStateListOf<EntryUi>() }
     var previous by remember { mutableStateOf<Pair<SessionEntity, Map<String, EntryEntity>>?>(null) }
     var history by remember { mutableStateOf<List<LiftResult>>(emptyList()) }
+    // Earlier workouts per exercise, newest first: load hints, body weight records, stalls.
+    var past by remember { mutableStateOf<Map<String, List<PastLift>>>(emptyMap()) }
     // The exercise opened by hand or by finishing the one before it; NONE = the first one with sets left.
     var openId by rememberSaveable { mutableLongStateOf(NONE) }
     var closing by remember { mutableStateOf(false) }
@@ -196,6 +203,7 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
         }
         history = dao.entriesBefore(s.startedAt, s.id)
             .map { LiftResult(it.name, it.weightKg, parseReps(it.reps).sumOf { r -> r ?: 0 }) }
+        past = dao.pastEntries(s.startedAt, s.id).groupBy { it.entry.name }.mapValues { (_, list) -> list.map { it.lift() } }
         // Already weighed today: no need to ask again. Old workouts keep the field so it can be corrected.
         askBodyWeight = s.bodyWeightKg == null || s.finished
         bodyWeight = s.bodyWeightKg?.let { formatKg(it) } ?: ""
@@ -350,7 +358,7 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
         Column(Modifier.fillMaxSize().padding(pad).imePadding()) {
             if (!s.finished) {
                 SetsProgress(done = doneSets, total = plannedSets)
-                PulseBar(restActive)
+                PulseBar(restActive, restDone = rest?.done == true)
             }
             LazyColumn(
                 state = listState,
@@ -393,6 +401,9 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
                         OpenExerciseCard(
                             ui = ui,
                             last = previous?.second?.get(ui.entry.name),
+                            // Only before the first set of a live workout.
+                            hint = if (!s.finished && ui.reps.all { it.isBlank() })
+                                loadHint(ui.entry.name, past[ui.entry.name].orEmpty(), ui.entry.weightKg) else null,
                             record = record(ui),
                             onChange = { change(index, it) },
                             onSetLogged = { set -> onSetLogged(index, set) },
@@ -666,6 +677,30 @@ private fun RestButton(text: String, description: String, onClick: () -> Unit) {
     ) { Text(text) }
 }
 
+/** "Пробуем 82,5 кг?" with one tap to take the new weight. */
+@Composable
+private fun LoadHintRow(hint: LoadHint, onTake: (Double) -> Unit) {
+    val kg = when (hint) {
+        is LoadHint.AddWeight -> hint.kg
+        is LoadHint.AddBelt -> hint.kg
+        is LoadHint.MoreReps -> null
+    }
+    val why = when (hint) {
+        is LoadHint.AddWeight -> hint.why
+        is LoadHint.AddBelt -> hint.why
+        is LoadHint.MoreReps -> hint.why
+    }
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(12.dp)) {
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(loadHintText(hint), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                Text(why, style = MaterialTheme.typography.bodySmall)
+            }
+            if (kg != null) TextButton(onClick = { onTake(kg) }) { Text("Да, ${formatKg(kg)} кг") }
+        }
+    }
+}
+
 /** One segment per set, green when done. */
 @Composable
 private fun SetsProgress(done: Int, total: Int) {
@@ -732,6 +767,7 @@ private fun FoldedExerciseCard(ui: EntryUi, record: RecordState, onOpen: () -> U
 private fun OpenExerciseCard(
     ui: EntryUi,
     last: EntryEntity?,
+    hint: LoadHint?,
     record: RecordState,
     onChange: (EntryUi) -> Unit,
     onSetLogged: (Int) -> Unit,
@@ -800,6 +836,8 @@ private fun OpenExerciseCard(
                     )
                 }
             }
+
+            if (hint != null) LoadHintRow(hint) { kg -> view.hapticConfirm(); setWeight(kg) }
 
             val (recordText, recordColor) = when {
                 record is RecordState.Chase && record.left == 0 ->
