@@ -317,7 +317,7 @@ private fun ResultView(vm: RunViewModel, onClose: () -> Unit) {
                 }
                 if (r.saved) {
                     Spacer(Modifier.height(12.dp))
-                    com.z1makoff.sport.ui.RpePicker(vm.rpe) { vm.setRpe(it) }
+                    com.z1makoff.sport.ui.RpePicker(vm.rpe) { vm.chooseRpe(it) }
                 }
                 Spacer(Modifier.height(24.dp))
             }

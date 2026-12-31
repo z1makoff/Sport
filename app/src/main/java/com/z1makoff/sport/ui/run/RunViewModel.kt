@@ -285,7 +285,7 @@ class RunViewModel(app: Application, private val dao: SportDao, private val work
         private set
 
     /** Session RPE of the finished attempt, for the week load. */
-    fun setRpe(value: Int?) {
+    fun chooseRpe(value: Int?) {
         val r = result ?: return
         rpe = value
         if (!r.saved) return
