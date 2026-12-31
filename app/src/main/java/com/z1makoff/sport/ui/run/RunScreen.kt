@@ -56,6 +56,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.z1makoff.sport.core.Step
+import com.z1makoff.sport.core.PbGoalMode
+import androidx.compose.material3.FilterChip
 import com.z1makoff.sport.core.formatDelta
 import com.z1makoff.sport.core.formatTime
 import com.z1makoff.sport.core.formatTimeTenths
@@ -132,6 +134,25 @@ private fun ReadyView(vm: RunViewModel, onStart: () -> Unit, onClose: () -> Unit
                 Text("Первая попытка", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 Text("Её время станет твоим рекордом", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            if (goal != null) {
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(vm.goalMode == PbGoalMode.Buffer, { vm.chooseGoalMode(PbGoalMode.Buffer) }, label = { Text("С запасом") })
+                    FilterChip(vm.goalMode == PbGoalMode.OneSecond, { vm.chooseGoalMode(PbGoalMode.OneSecond) }, label = { Text("−1 с") })
+                }
+                if (vm.planRoundsMs.isNotEmpty()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(vm.evenGhost, { vm.chooseEvenGhost(true) }, label = { Text("Ровный призрак") })
+                        FilterChip(!vm.evenGhost, { vm.chooseEvenGhost(false) }, label = { Text("Как в рекорде") })
+                    }
+                    if (vm.evenGhost) Text(
+                        "План по раундам: " + vm.planRoundsMs.joinToString(" · ") { formatTime(it) } +
+                            ". Отставание от старого рекорда в начале — это нормально.",
+                        textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
             Spacer(Modifier.height(24.dp))
             Text(
                 "${vm.steps.size} отметок: нажимай «Готово» после каждого упражнения",
@@ -164,9 +185,9 @@ private fun GhostLine(vm: RunViewModel) {
     val ghost = vm.ghostMs
     val record = vm.recordTotalMs
     val (text, color) = when {
-        ghost != null && ghost < 0 -> "${formatDelta(ghost)} впереди рекорда" to Ahead
-        ghost != null && ghost > 0 -> "${formatDelta(ghost)} позади рекорда" to Behind
-        ghost != null -> "вровень с рекордом" to MaterialTheme.colorScheme.onSurfaceVariant
+        ghost != null && ghost < 0 -> "${formatDelta(ghost)} впереди ${if (vm.ghostIsPlan) "плана" else "рекорда"}" to Ahead
+        ghost != null && ghost > 0 -> "${formatDelta(ghost)} позади ${if (vm.ghostIsPlan) "плана" else "рекорда"}" to Behind
+        ghost != null -> (if (vm.ghostIsPlan) "по плану" else "вровень с рекордом") to MaterialTheme.colorScheme.onSurfaceVariant
         record != null && vm.elapsedMs <= record -> "до рекорда ${formatTime(record - vm.elapsedMs)}" to MaterialTheme.colorScheme.onSurfaceVariant
         record != null -> "${formatDelta(vm.elapsedMs - record)} после рекорда" to Behind
         else -> "первая попытка" to MaterialTheme.colorScheme.onSurfaceVariant
@@ -215,6 +236,7 @@ private fun ActiveView(vm: RunViewModel, onClose: () -> Unit) {
                     rest != null -> {
                         Text("ОТДЫХ ${formatTime((rest - vm.elapsedMs).coerceAtLeast(0) + 999)}", fontSize = 40.sp, fontWeight = FontWeight.Black, color = Color.Black)
                         Text("нажми, чтобы пропустить", color = Color.Black)
+                        vm.nextRoundTargetMs?.let { Text("следующий раунд за ${formatTime(it)}", color = Color.Black, fontWeight = FontWeight.SemiBold) }
                     }
                     else -> {
                         Text("ГОТОВО", fontSize = 52.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.onPrimary)
@@ -288,6 +310,10 @@ private fun ResultView(vm: RunViewModel, onClose: () -> Unit) {
                         color = if (d < 0) Ahead else Behind, fontSize = 20.sp, fontFamily = FontFamily.Monospace,
                         textAlign = TextAlign.Center,
                     )
+                }
+                vm.paceText?.let {
+                    Spacer(Modifier.height(12.dp))
+                    Text(it, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
                 }
                 Spacer(Modifier.height(24.dp))
             }
