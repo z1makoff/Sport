@@ -131,6 +131,7 @@ import com.z1makoff.sport.ui.formatDay
 import com.z1makoff.sport.ui.hapticConfirm
 import com.z1makoff.sport.ui.hapticTick
 import com.z1makoff.sport.ui.theme.Ahead
+import com.z1makoff.sport.ui.theme.Behind
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
