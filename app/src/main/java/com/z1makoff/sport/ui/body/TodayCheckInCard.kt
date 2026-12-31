@@ -159,6 +159,7 @@ fun TodayCheckInCard(body: BodyDao, onSelfie: () -> Unit) {
                     )
                 }
             }
+            com.z1makoff.sport.health.ReadinessLine(feeling)
             com.z1makoff.sport.health.TodayHealth(kcal)
         }
     }

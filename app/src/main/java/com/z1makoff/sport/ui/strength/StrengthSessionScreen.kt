@@ -104,6 +104,13 @@ import com.z1makoff.sport.core.heavierBodyProgress
 import com.z1makoff.sport.core.LoadHint
 import com.z1makoff.sport.core.PastLift
 import com.z1makoff.sport.core.loadHint
+import com.z1makoff.sport.core.stallHint
+import com.z1makoff.sport.core.stallText
+import com.z1makoff.sport.core.tdeeByWeight
+import com.z1makoff.sport.core.dailyDeficit
+import com.z1makoff.sport.body.point
+import kotlinx.coroutines.flow.first
+import java.time.LocalDate
 import com.z1makoff.sport.core.loadHintText
 import com.z1makoff.sport.strength.lift
 import com.z1makoff.sport.core.recordState
@@ -167,6 +174,8 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
     var history by remember { mutableStateOf<List<LiftResult>>(emptyList()) }
     // Earlier workouts per exercise, newest first: load hints, body weight records, stalls.
     var past by remember { mutableStateOf<Map<String, List<PastLift>>>(emptyMap()) }
+    // Food below the real burn (by weight trend), kcal a day; null = not enough data.
+    var deficit by remember { mutableStateOf<Int?>(null) }
     // The exercise opened by hand or by finishing the one before it; NONE = the first one with sets left.
     var openId by rememberSaveable { mutableLongStateOf(NONE) }
     var closing by remember { mutableStateOf(false) }
@@ -206,6 +215,13 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
         history = dao.entriesBefore(s.startedAt, s.id)
             .map { LiftResult(it.name, it.weightKg, parseReps(it.reps).sumOf { r -> r ?: 0 }) }
         past = dao.pastEntries(s.startedAt, s.id).groupBy { it.entry.name }.mapValues { (_, list) -> list.map { it.lift() } }
+        if (!s.finished) {
+            val day = sessionDate(s.startedAt)
+            val food = body.meals().first().groupBy { LocalDate.parse(it.date) }.mapValues { (_, v) -> v.sumOf { it.kcal } }
+            val incomplete = body.dayMarks().first().filter { it.incomplete }.map { LocalDate.parse(it.date) }.toSet()
+            val tdee = tdeeByWeight(body.weights().first().map { it.point() }, food, day, incomplete).first?.kcal
+            deficit = dailyDeficit(tdee, food, day, incomplete)
+        }
         // Already weighed today: no need to ask again. Old workouts keep the field so it can be corrected.
         askBodyWeight = s.bodyWeightKg == null || s.finished
         bodyWeight = s.bodyWeightKg?.let { formatKg(it) } ?: ""
@@ -407,6 +423,8 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
                             // Only before the first set of a live workout.
                             hint = if (!s.finished && ui.reps.all { it.isBlank() })
                                 loadHint(ui.entry.name, past[ui.entry.name].orEmpty(), ui.entry.weightKg) else null,
+                            stall = if (!s.finished && ui.reps.all { it.isBlank() })
+                                stallHint(past[ui.entry.name].orEmpty(), s.startedAt, deficit)?.let(::stallText) else null,
                             record = record(ui),
                             onChange = { change(index, it) },
                             onSetLogged = { set -> onSetLogged(index, set) },
@@ -784,6 +802,7 @@ private fun OpenExerciseCard(
     ui: EntryUi,
     last: EntryEntity?,
     hint: LoadHint?,
+    stall: String? = null,
     record: RecordState,
     onChange: (EntryUi) -> Unit,
     onSetLogged: (Int) -> Unit,
@@ -854,6 +873,7 @@ private fun OpenExerciseCard(
             }
 
             if (hint != null) LoadHintRow(hint) { kg -> view.hapticConfirm(); setWeight(kg) }
+            else if (stall != null) Text(stall, style = MaterialTheme.typography.bodySmall, color = Behind)
 
             val (recordText, recordColor) = when {
                 record is RecordState.Chase && record.left == 0 ->

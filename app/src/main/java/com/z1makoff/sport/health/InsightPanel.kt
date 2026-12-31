@@ -42,6 +42,34 @@ internal fun balance(intake:Int?, expense:Double?):String {
     }
 }
 
+/** Readiness from HRV, resting pulse and sleep (one device) plus today's feeling; shown only with some data. */
+@Composable
+internal fun ReadinessLine(feeling:Int?) {
+    val sources by Insights.selected.collectAsState()
+    val needed=setOf(Source.HRV,Source.REST,Source.SLEEP)
+    if ((sources intersect needed).isEmpty()) return
+    val app=LocalContext.current.applicationContext as SportApp
+    val scope=rememberCoroutineScope()
+    var nights by remember(sources) { mutableStateOf<List<com.z1makoff.sport.core.NightVitals>?>(null) }
+    LifecycleResumeEffect(sources) {
+        val job=scope.launch {
+            try {
+                nights=Insights.snapshot(app,28,only=needed).days.map {
+                    com.z1makoff.sport.core.NightVitals(it.day,it.hrv,it.rest,it.sleep)
+                }
+            }
+            catch (e:CancellationException) { throw e }
+            catch (_:Exception) { nights=null }
+        }
+        onPauseOrDispose { job.cancel() }
+    }
+    val list=nights ?: return
+    val r=com.z1makoff.sport.core.readiness(list,java.time.LocalDate.now(),feeling)
+    val text=com.z1makoff.sport.core.readinessText(r,feeling) ?: return
+    Text(text,style=MaterialTheme.typography.bodySmall,
+        color=if (r.level>=2) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
 @Composable
 internal fun TodayHealth(intake:Int) {
     val sources by Insights.selected.collectAsState()

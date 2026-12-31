@@ -102,10 +102,11 @@ internal object Insights {
         CoroutineScope(Dispatchers.IO).launch { gate.withLock { index.clear() } }
     }
 
-    suspend fun snapshot(app:SportApp, count:Int, summary:Boolean=false):Snapshot = withContext(Dispatchers.IO) {
+    suspend fun snapshot(app:SportApp, count:Int, summary:Boolean=false, only:Set<Source>?=null):Snapshot = withContext(Dispatchers.IO) {
         val hc=HealthConnectClient.getOrCreate(app)
         val permissions=hc.permissionController.getGrantedPermissions()
-        val requested=if (summary) selection.value.intersect(setOf(Source.STEPS,Source.ENERGY)) else selection.value
+        val requested=(if (summary) selection.value.intersect(setOf(Source.STEPS,Source.ENERGY)) else selection.value)
+            .let { if (only==null) it else it.intersect(only) }
         val allowed=requested.filter { it.permission in permissions }.toSet()
         val errors=(requested-allowed).map { "Нет разрешения · ${it.label}" }.toMutableList()
         val zone=ZoneId.systemDefault()
@@ -139,11 +140,14 @@ internal object Insights {
                 .groupBy { it.endTime.atZone(zone).toLocalDate() }
                 .mapValues { (_,list)->list.maxBy { sleepMinutes(it) } }
         }.orEmpty()
+        // Trends from one device only: the source with most nights (a phone app and the bracelet differ).
         val hrv=if (Source.HRV !in allowed) emptyMap() else safe("HRV") {
-            hc.pages(HeartRateVariabilityRmssdRecord::class,start,end)
+            val all=hc.pages(HeartRateVariabilityRmssdRecord::class,start,end)
+            val main=all.groupBy { it.metadata.dataOrigin.packageName }.maxByOrNull { it.value.size }?.key
+            all.filter { it.metadata.dataOrigin.packageName==main }
                 .groupBy { it.time.atZone(zone).toLocalDate() }.mapValues { (_,list)->list.map { it.heartRateVariabilityMillis }.average() }
         }.orEmpty()
-        val workouts=if (summary) emptyList() else gate.withLock {
+        val workouts=if (summary || (only!=null && Source.WORKOUT !in only)) emptyList() else gate.withLock {
             if (Source.WORKOUT !in allowed) { index.clear(); emptyList() }
             else safe("тренировки") { index.load(hc,start,end,app.packageName) }.orEmpty()
         }
