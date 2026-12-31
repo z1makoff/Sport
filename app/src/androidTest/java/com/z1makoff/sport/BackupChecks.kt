@@ -62,6 +62,9 @@ class BackupChecks : Instrumentation() {
                     execSQL("UPDATE days SET name='Push B' WHERE id=3")
                     execSQL("UPDATE sessions SET day_id=3 WHERE id=3")
                     execSQL("ALTER TABLE entries DROP COLUMN set_times")
+                    execSQL("ALTER TABLE entries DROP COLUMN target_reps_max")
+                    execSQL("ALTER TABLE day_exercises DROP COLUMN target_reps_max")
+                    execSQL("ALTER TABLE sessions DROP COLUMN rpe")
                     execSQL("UPDATE days SET name='Push A', note='Наклонная скамья' WHERE id=1")
                     execSQL("UPDATE day_exercises SET name='Брусья', weight_kg=17.5 WHERE day_id=1 AND position=1")
                     execSQL("UPDATE entries SET name='Брусья' WHERE position=1 AND session_id=1")
@@ -85,6 +88,7 @@ class BackupChecks : Instrumentation() {
                 runBlocking { first.dao().setWeight(java.time.LocalDate.of(2025, 1, 2), 73.0) }
                 first.openHelper.writableDatabase.apply {
                     execSQL("DROP TABLE weight_queue")
+                    execSQL("DROP TABLE day_marks")
                     for (column in listOf("weekly_goal", "weight_direction", "weight_target"))
                         execSQL("ALTER TABLE settings DROP COLUMN $column")
                     version = 1

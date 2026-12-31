@@ -66,6 +66,7 @@ import com.z1makoff.sport.core.weekTimeBreakdown
 import com.z1makoff.sport.core.weekLoad
 import com.z1makoff.sport.core.weekPlan
 import com.z1makoff.sport.core.weekPlanText
+import com.z1makoff.sport.core.weekLoadText
 import com.z1makoff.sport.body.BodyDao
 import com.z1makoff.sport.core.formatKg
 import com.z1makoff.sport.data.SportDao
@@ -286,6 +287,9 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao, bodyDao: 
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    weekLoadText(weekActs.orEmpty(), today)?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     load.warnings.forEach {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }

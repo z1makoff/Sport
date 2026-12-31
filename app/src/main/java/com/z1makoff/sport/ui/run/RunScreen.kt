@@ -315,6 +315,10 @@ private fun ResultView(vm: RunViewModel, onClose: () -> Unit) {
                     Spacer(Modifier.height(12.dp))
                     Text(it, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
                 }
+                if (r.saved) {
+                    Spacer(Modifier.height(12.dp))
+                    com.z1makoff.sport.ui.RpePicker(vm.rpe) { vm.setRpe(it) }
+                }
                 Spacer(Modifier.height(24.dp))
             }
             val rec = vm.recordSplitsMs.takeIf { it.size == vm.steps.size && r.previousBestMs != null }

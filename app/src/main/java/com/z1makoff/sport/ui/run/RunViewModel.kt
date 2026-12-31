@@ -255,6 +255,7 @@ class RunViewModel(app: Application, private val dao: SportDao, private val work
         ticker?.cancel()
         phase = Phase.Finished
         TimerService.stop(getApplication())
+        rpe = null
         val prev = recordTotalMs
         viewModelScope.launch {
             val id = dao.insertAttempt(
@@ -278,6 +279,19 @@ class RunViewModel(app: Application, private val dao: SportDao, private val work
     private fun spokenSeconds(ms: Long): String {
         val s = (ms / 1000).coerceAtLeast(0)
         return if (s < 60) "$s сек" else "${s / 60} мин ${s % 60} сек"
+    }
+
+    var rpe by mutableStateOf<Int?>(null)
+        private set
+
+    /** Session RPE of the finished attempt, for the week load. */
+    fun setRpe(value: Int?) {
+        val r = result ?: return
+        rpe = value
+        if (!r.saved) return
+        viewModelScope.launch {
+            dao.attemptsOnce(workoutId).firstOrNull { it.id == r.attemptId }?.let { dao.updateAttempt(it.copy(rpe = value)) }
+        }
     }
 
     /** Throws away the finished attempt ("Не сохранять"). */

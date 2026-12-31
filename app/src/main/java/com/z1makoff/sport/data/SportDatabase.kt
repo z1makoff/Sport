@@ -9,13 +9,20 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [WorkoutEntity::class, ExerciseEntity::class, AttemptEntity::class, RunEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class SportDatabase : RoomDatabase() {
     abstract fun dao(): SportDao
 
     companion object {
+        /** v4: how hard a timed workout or a run was (RPE). */
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE attempts ADD COLUMN rpe INTEGER")
+                db.execSQL("ALTER TABLE runs ADD COLUMN rpe INTEGER")
+            }
+        }
         private val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("UPDATE workouts SET name='Pull-Ups' WHERE name='Pull ups'")
@@ -42,7 +49,7 @@ abstract class SportDatabase : RoomDatabase() {
 
         fun create(context: Context, name: String = "sport.db"): SportDatabase =
             Room.databaseBuilder(context, SportDatabase::class.java, name)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
     }
 }

@@ -97,14 +97,15 @@ import com.z1makoff.sport.core.formatTime
 import com.z1makoff.sport.core.formatWeight
 import com.z1makoff.sport.core.parseReps
 import com.z1makoff.sport.core.parseWeight
-import com.z1makoff.sport.core.planBeaten
+import com.z1makoff.sport.core.rangeBeaten
+import com.z1makoff.sport.ui.RpePicker
+import com.z1makoff.sport.core.planRangeLabel
 import com.z1makoff.sport.core.heavierBodyProgress
 import com.z1makoff.sport.core.LoadHint
 import com.z1makoff.sport.core.PastLift
 import com.z1makoff.sport.core.loadHint
 import com.z1makoff.sport.core.loadHintText
 import com.z1makoff.sport.strength.lift
-import com.z1makoff.sport.core.planLabel
 import com.z1makoff.sport.core.recordState
 import com.z1makoff.sport.core.repsSummary
 import com.z1makoff.sport.core.restHint
@@ -254,7 +255,7 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
         else startRest(ui.entry.name, hint, ui.entry.restSec, source = "${ui.entry.id}:$set")
     }
 
-    fun finishWorkout() {
+    fun finishWorkout(rpe: Int? = null) {
         val current = session ?: return
         if (closing) return
         closing = true
@@ -268,6 +269,7 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
                             finished = true,
                             finishedAt = finishNow,
                             durationMs = sessionDurationMs(current.startedAt, finishNow),
+                            rpe = rpe,
                         )
                     )
                 }
@@ -465,6 +467,7 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
             dismissButton = { TextButton(onClick = { confirmFinish = false; confirmDelete = true }) { Text("Удалить") } },
         )
     } else if (confirmFinish) {
+        var rpe by remember { mutableStateOf<Int?>(null) }
         AlertDialog(
             onDismissRequest = { confirmFinish = false },
             title = { Text(if (allDone) "$dayName: всё сделано" else "Завершить тренировку?") },
@@ -482,7 +485,7 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
                     heavierBodyProgress(ui.entry.name, past[ui.entry.name].orEmpty(), ui.entry.weightKg, s?.bodyWeightKg, ui.totalReps)
                         ?.let { "${ui.entry.name}: столько же повторов, а вес тела с поясом больше на ${formatKg(it)} кг" }
                 }
-                val heavier = items.filter { ui -> planBeaten(ui.entry.targetReps, ui.entry.sets, ui.reps.map { it.toIntOrNull() }) }
+                val heavier = items.filter { ui -> rangeBeaten(ui.entry.targetReps, ui.entry.targetRepsMax, ui.entry.sets, ui.reps.map { it.toIntOrNull() }) }
                 Column(
                     Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -499,10 +502,11 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
                     if (heavier.isNotEmpty()) {
                         Text("План выполнен, в следующий раз можно добавить вес: " + heavier.joinToString(", ") { it.entry.name })
                     }
+                    RpePicker(rpe) { rpe = it }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { confirmFinish = false; finishWorkout() }) { Text("Завершить") }
+                TextButton(onClick = { confirmFinish = false; finishWorkout(rpe) }) { Text("Завершить") }
             },
             dismissButton = { TextButton(onClick = { confirmFinish = false }) { Text("Вернуться") } },
         )
@@ -542,6 +546,7 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
                             position = pos,
                             name = form.name,
                             targetReps = form.targetReps,
+                            targetRepsMax = form.targetRepsMax,
                             sets = form.sets,
                             weightKg = form.weightKg,
                             reps = formatReps(List(form.sets) { null }),
@@ -557,6 +562,7 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
                 initial = ExerciseFormValues(
                     name = dlg.ui.entry.name,
                     targetReps = dlg.ui.entry.targetReps,
+                    targetRepsMax = dlg.ui.entry.targetRepsMax,
                     sets = dlg.ui.entry.sets,
                     weightKg = dlg.ui.entry.weightKg,
                     restSec = dlg.ui.entry.restSec,
@@ -570,6 +576,7 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
                     val updatedEntry = dlg.ui.entry.copy(
                         name = form.name,
                         targetReps = form.targetReps,
+                        targetRepsMax = form.targetRepsMax,
                         sets = form.sets,
                         weightKg = form.weightKg,
                         restSec = form.restSec,
@@ -815,7 +822,7 @@ private fun OpenExerciseCard(
                     Text(e.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text(
                         if (last != null) "Прошлый раз: ${repsSummary(last.reps).ifEmpty { "—" }} · ${formatWeight(last.weightKg)}"
-                        else "План ${planLabel(e.targetReps, e.sets)}",
+                        else "План ${planRangeLabel(e.targetReps, e.targetRepsMax, e.sets)}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

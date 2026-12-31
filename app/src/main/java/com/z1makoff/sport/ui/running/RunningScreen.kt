@@ -207,12 +207,12 @@ fun RunningScreen(dao: SportDao, bottomBar: @Composable () -> Unit) {
         RunEditDialog(
             initial = existing,
             onDismiss = { dialog = null },
-            onSave = { startedAt, durationMs, distanceM ->
+            onSave = { startedAt, durationMs, distanceM, rpe ->
                 scope.launch {
                     if (existing == null) {
-                        dao.insertRun(RunEntity(startedAt = startedAt, durationMs = durationMs, distanceM = distanceM))
+                        dao.insertRun(RunEntity(startedAt = startedAt, durationMs = durationMs, distanceM = distanceM, rpe = rpe))
                     } else {
-                        dao.updateRun(existing.copy(startedAt = startedAt, durationMs = durationMs, distanceM = distanceM))
+                        dao.updateRun(existing.copy(startedAt = startedAt, durationMs = durationMs, distanceM = distanceM, rpe = rpe))
                     }
                     dialog = null
                 }

@@ -69,6 +69,8 @@ fun TodayCheckInCard(body: BodyDao, onSelfie: () -> Unit) {
     val settings by settingsFlow.collectAsStateWithLifecycle(null)
     val goals = settings.goals()
     val recent by recentFlow.collectAsStateWithLifecycle(emptyList())
+    val marksFlow = remember(body) { body.dayMarks() }
+    val marks by marksFlow.collectAsStateWithLifecycle(emptyList())
 
     var weightDialog by remember { mutableStateOf(false) }
     var mealDialog by remember { mutableStateOf(false) }
@@ -139,6 +141,22 @@ fun TodayCheckInCard(body: BodyDao, onSelfie: () -> Unit) {
                             Text("1 секунда", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
+                }
+            }
+            val feeling = marks.firstOrNull { it.date == todayStr }?.feeling
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    "Самочувствие",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                (1..5).forEach { n ->
+                    androidx.compose.material3.FilterChip(
+                        selected = feeling == n,
+                        onClick = { scope.launch { body.setFeeling(todayStr, if (feeling == n) null else n) } },
+                        label = { Text("$n") },
+                    )
                 }
             }
             com.z1makoff.sport.health.TodayHealth(kcal)

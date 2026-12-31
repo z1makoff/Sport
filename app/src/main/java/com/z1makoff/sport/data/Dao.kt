@@ -27,6 +27,8 @@ data class AttemptOfWorkout(
     @ColumnInfo(name = "workout_id") val workoutId: Long,
     @ColumnInfo(name = "workout_name") val workoutName: String,
     @ColumnInfo(name = "started_at") val startedAt: Long,
+    @ColumnInfo(name = "total_ms") val totalMs: Long,
+    val rpe: Int?,
 )
 
 @Dao
@@ -34,7 +36,7 @@ abstract class SportDao {
     @Query("SELECT workout_id, name FROM exercises")
     abstract fun exerciseNames(): Flow<List<WorkoutExerciseName>>
 
-    @Query("SELECT a.workout_id, w.name AS workout_name, a.started_at FROM attempts a JOIN workouts w ON w.id = a.workout_id WHERE a.started_at >= :since")
+    @Query("SELECT a.workout_id, w.name AS workout_name, a.started_at, a.total_ms, a.rpe FROM attempts a JOIN workouts w ON w.id = a.workout_id WHERE a.started_at >= :since")
     abstract fun attemptsSince(since: Long): Flow<List<AttemptOfWorkout>>
 
     @Query("SELECT * FROM runs WHERE started_at >= :since")

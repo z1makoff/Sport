@@ -68,4 +68,15 @@ class WeekTest {
         assertNull(loadWeek(List(7) { 0 }).monotony)
         assertEquals(420, sessionLoad(60, 7))
     }
+
+    @Test fun weekLoadLine() {
+        val zone = java.time.ZoneOffset.UTC
+        val monday = java.time.LocalDate.of(2026, 12, 28)
+        fun day(d: Long, load: Int?) = Activity(monday.plusDays(d).atTime(18, 0).toInstant(zone).toEpochMilli(), Kind.Gym, "Push Day", load = load)
+        assertNull(weekLoadText(listOf(day(0, null)), monday, zone))
+        val acts = listOf(420, 420, 360, 0, 385, 320, 0).mapIndexed { i, l -> day(i.toLong(), l.takeIf { it > 0 }) }
+        assertEquals("Нагрузка недели 1905 (минуты × тяжесть), монотонность 1,6", weekLoadText(acts, monday.plusDays(6), zone))
+        assertEquals(3, weekPlan(3).total)
+        assertEquals("Зал 2 из 3 · на время 0 из 1 · бег 1 из 1, 5,2 км", weekPlanText(WeekLoad(2, 0, 1, 5.2, emptyList()), weekPlan(5)))
+    }
 }

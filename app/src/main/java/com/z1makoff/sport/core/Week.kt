@@ -153,3 +153,25 @@ fun dailyLoads(all: List<Activity>, today: LocalDate, zone: ZoneId = ZoneId.syst
     val start = weekStart(today)
     return (0..6).map { d -> all.filter { localDate(it.at, zone) == start.plusDays(d.toLong()) }.sumOf { it.load ?: 0 } }
 }
+
+/** Borg CR-10 words for a session RPE. */
+fun rpeLabel(rpe: Int): String = when (rpe) {
+    in 0..2 -> "легко"
+    in 3..4 -> "умеренно"
+    in 5..6 -> "тяжело"
+    in 7..8 -> "очень тяжело"
+    else -> "предельно"
+}
+
+/**
+ * "Нагрузка недели 1905 (минуты × тяжесть), монотонность 1,6" once a workout this week has an RPE;
+ * adds a warning when monotony is over 2 (the same load every day, little rest).
+ */
+fun weekLoadText(all: List<Activity>, today: LocalDate, zone: ZoneId = ZoneId.systemDefault()): String? {
+    val daily = dailyLoads(all, today, zone)
+    if (daily.all { it == 0 }) return null
+    val w = loadWeek(daily)
+    val mono = w.monotony?.let { ", монотонность ${"%.1f".format(it).replace('.', ',')}" }.orEmpty()
+    val warn = if ((w.monotony ?: 0.0) > 2.0) ". Нагрузка почти одинаковая каждый день, нужен день отдыха или лёгкий" else ""
+    return "Нагрузка недели ${w.total} (минуты × тяжесть)$mono$warn"
+}

@@ -120,6 +120,9 @@ fun BodyScreen(
     val scope = rememberCoroutineScope()
     val undo = LocalUndo.current
     val today = LocalDate.now()
+    val marksFlow = remember(body) { body.dayMarks() }
+    val marks by marksFlow.collectAsStateWithLifecycle(emptyList())
+    val incompleteDays = remember(marks) { marks.filter { it.incomplete }.map { LocalDate.parse(it.date) }.toSet() }
 
     val weightsFlow = remember(body) { body.weights() }
     val mealsFlow = remember(body) { body.meals() }
@@ -394,7 +397,27 @@ fun BodyScreen(
 
             if (tab == BodyTab.Food) {
                 item {
-                    EnergyCard(weights, meals, incomplete = emptySet(), direction = direction, goal = goal, today = today,
+                    val todayIncomplete = marks.any { it.date == today.toString() && it.incomplete }
+                    Row(
+                        Modifier.fillMaxWidth().clickable { scope.launch { body.setIncomplete(today.toString(), !todayIncomplete) } }.padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Сегодня записано не всё")
+                            Text(
+                                "Такой день не войдёт в расчёт расхода по весу",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        androidx.compose.material3.Switch(
+                            checked = todayIncomplete,
+                            onCheckedChange = { v -> scope.launch { body.setIncomplete(today.toString(), v) } },
+                        )
+                    }
+                }
+                item {
+                    EnergyCard(weights, meals, incomplete = incompleteDays, direction = direction, goal = goal, today = today,
                         onSetGoal = { g -> scope.launch { body.setKcalGoal(g) } })
                 }
             }
