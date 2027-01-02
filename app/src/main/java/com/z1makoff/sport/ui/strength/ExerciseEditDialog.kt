@@ -28,6 +28,7 @@ import com.z1makoff.sport.core.DEFAULT_REST_SEC
 import com.z1makoff.sport.core.formatKg
 import com.z1makoff.sport.core.formatRest
 import com.z1makoff.sport.core.parseWeight
+import com.z1makoff.sport.core.parseRepRange
 import com.z1makoff.sport.ui.theme.Behind
 
 data class ExerciseFormValues(
@@ -36,6 +37,8 @@ data class ExerciseFormValues(
     val sets: Int,
     val weightKg: Double?,
     val restSec: Int,
+    /** Top of a rep range: "6–8" is targetReps 6, targetRepsMax 8. */
+    val targetRepsMax: Int? = null,
 )
 
 private val REST_PRESETS = listOf(0, 60, 90, 120, 180)
@@ -57,7 +60,7 @@ fun ExerciseEditDialog(
     onDelete: (() -> Unit)? = null,
 ) {
     var name by remember(initial) { mutableStateOf(initial.name) }
-    var repsText by remember(initial) { mutableStateOf(initial.targetReps?.toString() ?: "") }
+    var repsText by remember(initial) { mutableStateOf(initial.targetReps?.let { min -> if (initial.targetRepsMax != null && initial.targetRepsMax > min) "$min-${initial.targetRepsMax}" else "$min" } ?: "") }
     var setsText by remember(initial) { mutableStateOf(initial.sets.toString()) }
     var weightText by remember(initial) { mutableStateOf(initial.weightKg?.let { formatKg(it) } ?: "") }
     var restMinText by remember(initial) { mutableStateOf((initial.restSec / 60).toString()) }
@@ -65,8 +68,10 @@ fun ExerciseEditDialog(
 
     val trimmedName = name.trim()
     val sets = setsText.toIntOrNull()?.takeIf { it in 1..20 }
-    val targetReps = if (repsText.isBlank()) null else repsText.toIntOrNull()?.takeIf { it in 1..500 }
-    val repsValid = repsText.isBlank() || targetReps != null
+    val range = if (repsText.isBlank()) null else parseRepRange(repsText)
+    val targetReps = range?.first
+    val targetRepsMax = range?.second
+    val repsValid = repsText.isBlank() || range != null
     val (weightOk, weightKg) = parseWeight(weightText)
     val restMin = restMinText.ifBlank { "0" }.toIntOrNull()
     val restSecPart = restSecText.ifBlank { "0" }.toIntOrNull()
@@ -93,12 +98,13 @@ fun ExerciseEditDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = repsText,
-                        onValueChange = { repsText = it.filter(Char::isDigit).take(3) },
+                        onValueChange = { repsText = it.filter { c -> c.isDigit() || c == '-' || c == '–' }.take(5) },
                         label = { Text("Повторы") },
+                        supportingText = { Text("6-8 = диапазон") },
                         placeholder = { Text("макс") },
                         singleLine = true,
                         isError = !repsValid,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         modifier = Modifier.weight(1f),
                     )
                     OutlinedTextField(
@@ -170,6 +176,7 @@ fun ExerciseEditDialog(
                         ExerciseFormValues(
                             name = trimmedName,
                             targetReps = targetReps,
+                            targetRepsMax = targetRepsMax,
                             sets = sets!!,
                             weightKg = weightKg,
                             restSec = totalRestSec!!,

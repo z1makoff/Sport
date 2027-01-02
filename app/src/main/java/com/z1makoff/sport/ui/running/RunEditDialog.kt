@@ -58,7 +58,7 @@ private fun sameDay(a: Long, b: Long): Boolean {
 fun RunEditDialog(
     initial: RunEntity?,
     onDismiss: () -> Unit,
-    onSave: (startedAt: Long, durationMs: Long, distanceM: Int) -> Unit,
+    onSave: (startedAt: Long, durationMs: Long, distanceM: Int, rpe: Int?) -> Unit,
     onDelete: () -> Unit,
 ) {
     var km by remember {
@@ -71,6 +71,7 @@ fun RunEditDialog(
     var startedAt by remember { mutableStateOf(initial?.startedAt ?: System.currentTimeMillis()) }
     var explicitTime by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
+    var rpe by remember { mutableStateOf(initial?.rpe) }
 
     val distanceM = parseKm(km)
     val secOk = (sec.toIntOrNull() ?: 0) < 60
@@ -129,6 +130,7 @@ fun RunEditDialog(
                         label = { Text(if (!today && !yesterday) formatDay(startedAt) else "Дата…") })
                 }
                 com.z1makoff.sport.ui.WorkoutStart(start) { startedAt=it; explicitTime=true }
+                com.z1makoff.sport.ui.RpePicker(rpe) { rpe = it }
                 if (future) Text("Проверьте время начала и окончания пробежки.", color = MaterialTheme.colorScheme.error)
                 if (valid) {
                     Text(
@@ -141,7 +143,7 @@ fun RunEditDialog(
         },
         confirmButton = {
             TextButton(onClick = {
-                if (valid) onSave(start, durationMs, distanceM!!)
+                if (valid) onSave(start, durationMs, distanceM!!, rpe)
             }, enabled = valid) { Text("Сохранить") }
         },
         dismissButton = {

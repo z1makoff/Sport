@@ -40,12 +40,17 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.z1makoff.sport.core.LiftResult
-import com.z1makoff.sport.core.QueuedDay
+import com.z1makoff.sport.core.Activity
+import com.z1makoff.sport.core.QueueDay
+import com.z1makoff.sport.core.dayFocus
+import com.z1makoff.sport.core.pickGymDay
+import com.z1makoff.sport.data.SportDao
+import com.z1makoff.sport.ui.home.weekActivities
+import kotlinx.coroutines.flow.combine
 import com.z1makoff.sport.core.RecordState
 import com.z1makoff.sport.core.formatRepsCount
 import com.z1makoff.sport.core.formatTime
 import com.z1makoff.sport.core.formatWeight
-import com.z1makoff.sport.core.nextInQueue
 import com.z1makoff.sport.core.parseReps
 import com.z1makoff.sport.core.recordState
 import com.z1makoff.sport.core.sessionDurationMs
@@ -61,12 +66,13 @@ import kotlinx.coroutines.launch
  * Top of Home: the workout in progress, or else the gym day whose turn it is, with a one-tap start.
  */
 @Composable
-fun NextWorkoutCard(dao: StrengthDao, onOpenSession: (Long) -> Unit, onOpenDay: (Long) -> Unit) {
+fun NextWorkoutCard(dao: StrengthDao, sport: SportDao, onOpenSession: (Long) -> Unit, onOpenDay: (Long) -> Unit) {
     val scope = rememberCoroutineScope()
     var starting by remember { mutableStateOf(false) }
-    val state by produceState<NextWorkout?>(null, dao) {
+    val state by produceState<NextWorkout?>(null, dao, sport) {
         dao.seedIfEmpty()
-        dao.daySummaries().collect { value = nextWorkout(dao, it) }
+        dao.daySummaries().combine(weekActivities(sport, dao)) { days, acts -> days to acts }
+            .collect { (days, acts) -> value = nextWorkout(dao, days, acts) }
     }
     val next = state
     when {
@@ -101,12 +107,15 @@ private class NextWorkout(
     val chaseName: String? = null,
     val chaseReps: Int = 0,
     val chaseWeightKg: Double? = null,
+    /** Why the queue order was changed today (muscles loaded < 48 h ago). */
+    val why: String? = null,
 )
 
-private suspend fun nextWorkout(dao: StrengthDao, days: List<DaySummary>): NextWorkout {
+private suspend fun nextWorkout(dao: StrengthDao, days: List<DaySummary>, acts: List<Activity>): NextWorkout {
     days.firstOrNull { it.draftId != null }?.let { return NextWorkout(active = it) }
     val plans = days.associate { it.id to dao.dayExercisesOnce(it.id) }
-    val id = nextInQueue(days.map { QueuedDay(it.id, it.lastAt, plans[it.id].orEmpty().isNotEmpty()) })
+    val queue = days.filter { plans[it.id].orEmpty().isNotEmpty() }.map { QueueDay(it.id, it.name, it.lastAt, dayFocus(it.name)) }
+    val (id, why) = pickGymDay(queue, acts, System.currentTimeMillis())
     val day = days.firstOrNull { it.id == id } ?: return NextWorkout()
     val plan = plans[day.id].orEmpty()
     val now = System.currentTimeMillis()
@@ -125,6 +134,7 @@ private suspend fun nextWorkout(dao: StrengthDao, days: List<DaySummary>): NextW
         chaseName = chase?.first,
         chaseReps = chase?.second ?: 0,
         chaseWeightKg = chase?.third,
+        why = why,
     )
 }
 
@@ -138,7 +148,7 @@ private fun NextDayCard(next: NextWorkout, day: DaySummary, onOpen: () -> Unit, 
         ),
     ) {
         Column(Modifier.padding(16.dp)) {
-            Text("Следующая по очереди", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if (next.why?.contains("подождёт") == true) "Сегодня лучше" else "Следующая по очереди", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(day.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Text(
                 "Упражнений: ${next.exercises} · подходов: ${next.sets} · " +
@@ -146,6 +156,14 @@ private fun NextDayCard(next: NextWorkout, day: DaySummary, onOpen: () -> Unit, 
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (next.why != null) {
+                Text(
+                    next.why,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
             if (next.chaseName != null) {
                 Text(
                     "${next.chaseName}: побей ${formatRepsCount(next.chaseReps)}, ${formatWeight(next.chaseWeightKg).replace(' ', '\u00A0')}",

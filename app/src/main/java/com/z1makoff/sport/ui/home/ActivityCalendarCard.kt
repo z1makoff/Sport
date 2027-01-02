@@ -63,6 +63,10 @@ import com.z1makoff.sport.core.groupActivitiesByDate
 import com.z1makoff.sport.core.monthTimeBreakdown
 import com.z1makoff.sport.core.summarizeTime
 import com.z1makoff.sport.core.weekTimeBreakdown
+import com.z1makoff.sport.core.weekLoad
+import com.z1makoff.sport.core.weekPlan
+import com.z1makoff.sport.core.weekPlanText
+import com.z1makoff.sport.core.weekLoadText
 import com.z1makoff.sport.body.BodyDao
 import com.z1makoff.sport.core.formatKg
 import com.z1makoff.sport.data.SportDao
@@ -139,6 +143,9 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao, bodyDao: 
         groupActivitiesByDate(records)
     }
     val activeDates = byDate.keys
+    val weekFlow = remember(sportDao, strengthDao, today) { weekActivities(sportDao, strengthDao, today) }
+    val weekActs by weekFlow.collectAsStateWithLifecycle(initialValue = null)
+    val weekLoadState = remember(weekActs, today) { weekActs?.let { weekLoad(it, today) } }
 
     val weekCells = remember(today, activeDates) { buildWeekRow(today, today, activeDates) }
     val weeks = remember(displayedMonth, today, activeDates) { buildMonthGrid(displayedMonth, today, activeDates) }
@@ -181,6 +188,7 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao, bodyDao: 
                             when {
                                 !loaded -> ""
                                 weekDone >= goals.weekly -> "Цель недели выполнена"
+                                weekLoadState != null -> weekPlanText(weekLoadState, weekPlan(goals.weekly))
                                 periodTime.totalMs > 0L -> "На этой неделе · ${formatDuration(periodTime.totalMs)}"
                                 else -> "На этой неделе"
                             },
@@ -271,6 +279,15 @@ fun ActivityCalendarCard(sportDao: SportDao, strengthDao: StrengthDao, bodyDao: 
                             },
                             modifier = Modifier.weight(1f),
                         )
+                    }
+                }
+                val load = weekLoadState
+                if (loaded && load != null) {
+                    weekLoadText(weekActs.orEmpty(), today)?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    load.warnings.forEach {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                 }
             } else {

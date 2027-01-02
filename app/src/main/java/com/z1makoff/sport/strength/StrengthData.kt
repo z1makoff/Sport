@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
+import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -19,6 +20,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.z1makoff.sport.core.DEFAULT_REST_SEC
 import com.z1makoff.sport.core.STRENGTH_SEED
 import com.z1makoff.sport.core.STRENGTH_SEED_HISTORY
+import com.z1makoff.sport.core.PastLift
+import com.z1makoff.sport.core.parseReps
 import com.z1makoff.sport.core.formatReps
 import com.z1makoff.sport.core.millis
 import kotlinx.coroutines.flow.Flow
@@ -54,6 +57,8 @@ data class DayExerciseEntity(
     /** Rest between sets in seconds; 0 = no rest timer. */
     @ColumnInfo(name = "rest_sec", defaultValue = "120") val restSec: Int = DEFAULT_REST_SEC,
     @ColumnInfo(name = "weight_edited_at", defaultValue = "0") val weightEditedAt: Long = 0,
+    /** Top of a rep range ("6–8": targetReps 6, this 8); null = one number. */
+    @ColumnInfo(name = "target_reps_max") val targetRepsMax: Int? = null,
 )
 
 fun DayExerciseEntity.startWeight(previousStart: Long?, last: EntryEntity?): Double? =
@@ -73,6 +78,8 @@ data class SessionEntity(
     val finished: Boolean,
     @ColumnInfo(name = "finished_at") val finishedAt: Long? = null,
     @ColumnInfo(name = "duration_ms") val durationMs: Long? = null,
+    /** How hard it was, 0–10 (session RPE); null = not asked. */
+    val rpe: Int? = null,
 )
 
 /** One exercise in a session: a copy of the plan plus the reps actually done. */
@@ -93,6 +100,7 @@ data class EntryEntity(
     val reps: String,
     @ColumnInfo(name = "set_times", defaultValue = "''") val setTimes: String = "",
     @ColumnInfo(name = "rest_sec", defaultValue = "120") val restSec: Int = DEFAULT_REST_SEC,
+    @ColumnInfo(name = "target_reps_max") val targetRepsMax: Int? = null,
 )
 
 data class DaySummary(
@@ -111,6 +119,19 @@ data class FinishedStrengthSummary(
     @ColumnInfo(name = "started_at") val startedAt: Long,
     @ColumnInfo(name = "finished_at") val finishedAt: Long?,
     @ColumnInfo(name = "duration_ms") val durationMs: Long?,
+    val rpe: Int? = null,
+)
+
+/** An exercise from a finished workout with when it was done and the body weight that day. */
+data class PastEntry(
+    @Embedded val entry: EntryEntity,
+    @ColumnInfo(name = "started_at") val startedAt: Long,
+    @ColumnInfo(name = "body_weight_kg") val bodyWeightKg: Double?,
+)
+
+fun PastEntry.lift() = PastLift(
+    weightKg = entry.weightKg, targetReps = entry.targetReps, targetRepsMax = entry.targetRepsMax, sets = entry.sets,
+    reps = parseReps(entry.reps), bodyWeightKg = bodyWeightKg, startedAt = startedAt,
 )
 
 data class SessionBodyWeight(
@@ -175,6 +196,16 @@ abstract class StrengthDao {
     )
     abstract suspend fun entriesBefore(before: Long, excludeId: Long): List<EntryEntity>
 
+    /** The same, with dates and body weight, newest first: for load hints and stalls. */
+    @Query(
+        """
+        SELECT e.*, s.started_at, s.body_weight_kg FROM entries e JOIN sessions s ON s.id = e.session_id
+        WHERE s.finished = 1 AND s.id != :excludeId AND s.started_at <= :before
+        ORDER BY s.started_at DESC, e.position
+        """
+    )
+    abstract suspend fun pastEntries(before: Long, excludeId: Long): List<PastEntry>
+
     @Query("SELECT COUNT(*) FROM days") abstract suspend fun dayCount(): Int
     @Query("SELECT COALESCE(MAX(position), -1) FROM days") abstract suspend fun maxDayPosition(): Int
     @Query("UPDATE days SET name = :name, note = :note WHERE id = :id")
@@ -184,7 +215,7 @@ abstract class StrengthDao {
     abstract fun finishedSessionDates(): Flow<List<Long>>
     @Query(
         """
-        SELECT s.id, d.name AS day_name, s.started_at, s.finished_at, s.duration_ms
+        SELECT s.id, d.name AS day_name, s.started_at, s.finished_at, s.duration_ms, s.rpe
         FROM sessions s JOIN days d ON d.id = s.day_id
         WHERE s.finished = 1
         ORDER BY s.started_at DESC
@@ -227,6 +258,7 @@ abstract class StrengthDao {
                 position = ex.position,
                 name = ex.name,
                 targetReps = ex.targetReps,
+                targetRepsMax = ex.targetRepsMax,
                 sets = ex.sets,
                 weightKg = ex.startWeight(previous?.startedAt, last),
                 reps = formatReps(List(ex.sets) { null }),
@@ -265,13 +297,21 @@ abstract class StrengthDao {
 
 @Database(
     entities = [StrengthDayEntity::class, DayExerciseEntity::class, SessionEntity::class, EntryEntity::class],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class StrengthDatabase : RoomDatabase() {
     abstract fun dao(): StrengthDao
 
     companion object {
+        /** v6: rep ranges (6–8) and how hard the workout was (RPE). */
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE day_exercises ADD COLUMN target_reps_max INTEGER")
+                db.execSQL("ALTER TABLE entries ADD COLUMN target_reps_max INTEGER")
+                db.execSQL("ALTER TABLE sessions ADD COLUMN rpe INTEGER")
+            }
+        }
         private val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE entries ADD COLUMN set_times TEXT NOT NULL DEFAULT ''")
@@ -334,7 +374,7 @@ abstract class StrengthDatabase : RoomDatabase() {
 
         fun create(context: Context, name: String = "strength.db"): StrengthDatabase =
             Room.databaseBuilder(context, StrengthDatabase::class.java, name)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
     }
 }

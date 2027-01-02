@@ -47,7 +47,7 @@ class HealthLogicTest {
     @Test fun missingEnergyIsNotZero() {
         assertEquals("Нет данных для баланса",balance(null,2000.0))
         assertEquals("Нет данных для баланса",balance(1000,null))
-        assertEquals("Дефицит ≈ 200 ккал",balance(1800,2000.0))
+        assertEquals("По браслету дефицит ≈ 200 ккал",balance(1800,2000.0))
     }
     @Test fun sleepAcrossMidnight() {
         val from=Instant.parse("2026-11-24T23:00:00Z")

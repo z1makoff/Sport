@@ -51,6 +51,8 @@ data class AttemptEntity(
     /** Cumulative time at the end of each step, comma-separated; empty for manual entries. */
     val splits: String,
     val manual: Boolean,
+    /** How hard it was, 1–10 (session RPE); null = not asked. */
+    val rpe: Int? = null,
 )
 
 data class WorkoutSummary(
@@ -68,4 +70,5 @@ data class RunEntity(
     @ColumnInfo(name = "duration_ms") val durationMs: Long,
     @ColumnInfo(name = "distance_m") val distanceM: Int,
     val note: String = "",
+    val rpe: Int? = null,
 )

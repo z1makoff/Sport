@@ -46,7 +46,7 @@ import com.z1makoff.sport.core.formatDuration
 import com.z1makoff.sport.core.formatKg
 import com.z1makoff.sport.core.formatRest
 import com.z1makoff.sport.core.formatWeight
-import com.z1makoff.sport.core.planLabel
+import com.z1makoff.sport.core.planRangeLabel
 import com.z1makoff.sport.core.repsSummary
 import com.z1makoff.sport.strength.DayExerciseEntity
 import com.z1makoff.sport.strength.EntryEntity
@@ -151,7 +151,7 @@ fun StrengthDayScreen(dao: StrengthDao, dayId: Long, onOpenSession: (Long) -> Un
                                             style = MaterialTheme.typography.bodySmall)
                                     }
                                     Text(
-                                        "${planLabel(ex.targetReps, ex.sets)} · ${formatWeight(w)} · отдых ${formatRest(ex.restSec)}",
+                                        "${planRangeLabel(ex.targetReps, ex.targetRepsMax, ex.sets)} · ${formatWeight(w)} · отдых ${formatRest(ex.restSec)}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -242,6 +242,7 @@ fun StrengthDayScreen(dao: StrengthDao, dayId: Long, onOpenSession: (Long) -> Un
                                 weightEditedAt = System.currentTimeMillis(),
                                 name = form.name,
                                 targetReps = form.targetReps,
+                                targetRepsMax = form.targetRepsMax,
                                 sets = form.sets,
                                 weightKg = form.weightKg,
                                 restSec = form.restSec,
@@ -255,6 +256,7 @@ fun StrengthDayScreen(dao: StrengthDao, dayId: Long, onOpenSession: (Long) -> Un
                 initial = ExerciseFormValues(
                     name = dlg.exercise.name,
                     targetReps = dlg.exercise.targetReps,
+                    targetRepsMax = dlg.exercise.targetRepsMax,
                     sets = dlg.exercise.sets,
                     weightKg = startWeight(dlg.exercise),
                     restSec = dlg.exercise.restSec,
@@ -270,6 +272,7 @@ fun StrengthDayScreen(dao: StrengthDao, dayId: Long, onOpenSession: (Long) -> Un
                                 weightEditedAt = if (changed) System.currentTimeMillis() else dlg.exercise.weightEditedAt,
                                 name = form.name,
                                 targetReps = form.targetReps,
+                                targetRepsMax = form.targetRepsMax,
                                 sets = form.sets,
                                 weightKg = if (changed) form.weightKg else dlg.exercise.weightKg,
                                 restSec = form.restSec,

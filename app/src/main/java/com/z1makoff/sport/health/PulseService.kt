@@ -8,6 +8,8 @@ import android.content.Intent
 import android.os.*
 import androidx.core.app.NotificationCompat
 import com.z1makoff.sport.audio.Cues
+import com.z1makoff.sport.core.pulseReadyCue
+import com.z1makoff.sport.core.pulseStillHigh
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.util.UUID
 
@@ -30,6 +32,12 @@ class PulseService: Service() {
     companion object {
         internal val state=MutableStateFlow(SensorState())
         internal val resting=MutableStateFlow(false)
+        /** The rest timer ran out (it is still on screen as "Пора!"). */
+        internal val restDone=MutableStateFlow(false)
+        /** Voice for the pulse threshold; off in timed bodyweight workouts, where the wrist lags. */
+        internal val voice=MutableStateFlow(true)
+        /** When the current rest started (elapsedRealtime), 0 = not resting. */
+        internal val restStartedAt=MutableStateFlow(0L)
         private const val CHANNEL="live-heart-rate"
         private const val STOP="stop-pulse"
     }
@@ -39,6 +47,8 @@ class PulseService: Service() {
     private var retries=0
     private var previous:Int?=null
     private var announced=false
+    private var doneHandled=false
+    private var restLengthMs=0L
     private var cues:Cues?=null
     private var last=0L
     private fun show(label:String) { state.value=SensorState(label,active=true) }
@@ -98,8 +108,29 @@ class PulseService: Service() {
             val age=SystemClock.elapsedRealtime()-last
             if (age>=25000) { reconnect(); return }
             if (age>=10000) show("Сигнал устарел")
-            if (!resting.value) announced=false
+            tick()
+            if (restDone.value && !doneHandled) {
+                doneHandled=true
+                val bpm=state.value.bpm.takeIf { age<10000 }
+                if (voice.value && pulseStillHigh(restLengthMs,bpm,limit())) cues?.say("Пульс $bpm, ещё высокий. Можно добавить 30 секунд")
+            }
+            if (!restDone.value) doneHandled=false
             handler.postDelayed(this,2000)
+        }
+    }
+
+    private fun limit()=getSharedPreferences("health_sync",MODE_PRIVATE).getInt("threshold",0)
+
+    /** Keeps track of when the rest started and how long it was when the timer ran out. */
+    private fun tick() {
+        val now=SystemClock.elapsedRealtime()
+        if (resting.value) {
+            if (restStartedAt.value==0L) restStartedAt.value=now
+            restLengthMs=now-restStartedAt.value
+        } else {
+            if (!restDone.value) restLengthMs=0
+            restStartedAt.value=0L
+            announced=false
         }
     }
 
@@ -108,9 +139,10 @@ class PulseService: Service() {
         last=SystemClock.elapsedRealtime()
         retries=0
         state.value=SensorState("$bpm уд/мин",bpm,last,true)
-        val limit=getSharedPreferences("health_sync",MODE_PRIVATE).getInt("threshold",0)
-        if (!resting.value) announced=false
-        if (resting.value && !announced && limit>0 && bpm<=limit && (previous ?: 0)>limit) {
+        val limit=limit()
+        tick()
+        // Never in the first 60 s of rest: the wrist reads low right after a set.
+        if (voice.value && resting.value && pulseReadyCue(restLengthMs,bpm,limit,announced)) {
             cues?.say("Пульс $bpm")
             announced=true
         }

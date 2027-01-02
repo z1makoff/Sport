@@ -36,10 +36,38 @@ internal fun balance(intake:Int?, expense:Double?):String {
     if (intake==null || expense==null || expense<=0) return "Нет данных для баланса"
     val difference=intake-expense.roundToInt()
     return when {
-        difference<0 -> "Дефицит ≈ ${-difference} ккал"
-        difference>0 -> "Избыток ≈ $difference ккал"
-        else -> "Баланс ≈ 0 ккал"
+        difference<0 -> "По браслету дефицит ≈ ${-difference} ккал"
+        difference>0 -> "По браслету избыток ≈ $difference ккал"
+        else -> "По браслету баланс ≈ 0 ккал"
     }
+}
+
+/** Readiness from HRV, resting pulse and sleep (one device) plus today's feeling; shown only with some data. */
+@Composable
+internal fun ReadinessLine(feeling:Int?) {
+    val sources by Insights.selected.collectAsState()
+    val needed=setOf(Source.HRV,Source.REST,Source.SLEEP)
+    if ((sources intersect needed).isEmpty()) return
+    val app=LocalContext.current.applicationContext as SportApp
+    val scope=rememberCoroutineScope()
+    var nights by remember(sources) { mutableStateOf<List<com.z1makoff.sport.core.NightVitals>?>(null) }
+    LifecycleResumeEffect(sources) {
+        val job=scope.launch {
+            try {
+                nights=Insights.snapshot(app,28,only=needed).days.map {
+                    com.z1makoff.sport.core.NightVitals(it.day,it.hrv,it.rest,it.sleep)
+                }
+            }
+            catch (e:CancellationException) { throw e }
+            catch (_:Exception) { nights=null }
+        }
+        onPauseOrDispose { job.cancel() }
+    }
+    val list=nights ?: return
+    val r=com.z1makoff.sport.core.readiness(list,java.time.LocalDate.now(),feeling)
+    val text=com.z1makoff.sport.core.readinessText(r,feeling) ?: return
+    Text(text,style=MaterialTheme.typography.bodySmall,
+        color=if (r.level>=2) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
@@ -58,7 +86,7 @@ internal fun TodayHealth(intake:Int) {
         onPauseOrDispose { job.cancel(); day=null }
     }
     val parts=listOfNotNull(day?.steps?.let { "$it шагов" },
-        day?.kcal?.let { "расход ≈ ${it.roundToInt()} ккал" },
+        day?.kcal?.let { "браслет ≈ ${it.roundToInt()} ккал" },
         day?.kcal?.takeIf { intake>0 }?.let { balance(intake,it) })
     if (parts.isNotEmpty()) Text(parts.joinToString(" · "),style=MaterialTheme.typography.bodySmall)
 }
@@ -99,7 +127,8 @@ internal fun InsightPanel(meals:List<MealEntity>,weights:List<WeightEntity>) {
                     val today=data.days.first()
                     if (Source.ENERGY in sources) {
                         Text(balance(intake[today.day.toString()],today.kcal),style=MaterialTheme.typography.titleLarge)
-                        Text("Еда ${intake[today.day.toString()] ?: "—"} · расход ${today.kcal?.roundToInt() ?: "—"} ккал")
+                        Text("Еда ${intake[today.day.toString()] ?: "—"} · расход браслета ${today.kcal?.roundToInt() ?: "—"} ккал")
+                        Text("Калории браслета — ориентир, ошибка 15–40%. Для питания смотри расход по весу во вкладке «Тело».",style=MaterialTheme.typography.bodySmall)
                     }
                     Text(today.line().ifEmpty { "Сегодня пока нет показателей." })
                     Text("День ещё идёт. Данные могут поступать с задержкой.",style=MaterialTheme.typography.bodySmall)
@@ -116,7 +145,7 @@ internal fun InsightPanel(meals:List<MealEntity>,weights:List<WeightEntity>) {
         Text("Сон отнесён к дате пробуждения. При нескольких записях показан самый длинный сон. Пропуски исключены из средних.",style=MaterialTheme.typography.bodySmall)
         val prior=data.days.drop(1)
         val complete=prior.mapNotNull { d -> d.kcal?.takeIf { it>0 }?.let { out -> intake[d.day.toString()]?.minus(out) } }
-        if (complete.isNotEmpty()) Text("Среднее за ${complete.size} дн. · съедено минус расход ≈ ${complete.average().roundToInt()} ккал/день")
+        if (complete.isNotEmpty()) Text("Среднее за ${complete.size} дн. · съедено минус браслет ≈ ${complete.average().roundToInt()} ккал/день")
         val weeks=prior.chunked(7)
         for (week in weeks) {
             val values=week.mapNotNull { kg[it.day.toString()] }
@@ -218,11 +247,8 @@ internal fun SessionLink(start:Long,duration:Long,marks:List<Long> = emptyList()
                 val first=points.first().time
                 val last=points.last().time
                 Text("${points.size} измерений · ${(last-first)/60000} мин между первым и последним",style=MaterialTheme.typography.bodySmall)
-                if (sorted.isNotEmpty()) Text("Метки — конец подхода. Снижение пульса за минуту показано при наличии двух измерений.",style=MaterialTheme.typography.bodySmall)
-                sorted.forEachIndexed { i,m ->
-                    val drop=recovery(points,m,sorted.getOrNull(i+1) ?: (start+duration))
-                    Text("Подход ${i+1} · ${drop?.let { "$it уд/мин" } ?: "—"}")
-                }
+                // No per-set recovery: Health Connect has a point every 1–5 min, and the wrist reads low right after a set.
+                if (sorted.isNotEmpty()) Text("Метки — конец подхода.",style=MaterialTheme.typography.bodySmall)
             }
         }
         if (external!=null) RouteView(external)

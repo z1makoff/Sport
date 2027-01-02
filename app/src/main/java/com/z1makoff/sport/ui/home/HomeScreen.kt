@@ -42,7 +42,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.z1makoff.sport.R
 import com.z1makoff.sport.core.formatTime
-import com.z1makoff.sport.core.goalMs
+import com.z1makoff.sport.core.goalFor
+import androidx.compose.ui.platform.LocalContext
+import com.z1makoff.sport.ui.run.savedGoalMode
 import com.z1makoff.sport.data.SportDao
 import com.z1makoff.sport.data.WorkoutSummary
 import com.z1makoff.sport.strength.DaySummary
@@ -235,7 +237,7 @@ private fun WorkoutCard(w: WorkoutSummary, onClick: () -> Unit) {
                 Column(horizontalAlignment = Alignment.End) {
                     Text("побей", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
-                        formatTime(goalMs(best)!!),
+                        formatTime(goalFor(best, savedGoalMode(LocalContext.current))!!),
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
                         fontSize = 22.sp,

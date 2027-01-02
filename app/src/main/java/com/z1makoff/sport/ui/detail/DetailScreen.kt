@@ -47,12 +47,21 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.z1makoff.sport.core.formatDelta
 import com.z1makoff.sport.core.formatTime
-import com.z1makoff.sport.core.goalMs
+import com.z1makoff.sport.ui.run.savedGoalMode
+import com.z1makoff.sport.core.decodeSplits
+import com.z1makoff.sport.core.goalFor
+import com.z1makoff.sport.core.isRealAttempt
+import com.z1makoff.sport.core.nextAttemptAt
+import com.z1makoff.sport.core.paceStats
+import com.z1makoff.sport.core.roundDurations
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import com.z1makoff.sport.core.editedTimeMs
 import com.z1makoff.sport.data.AttemptEntity
 import com.z1makoff.sport.data.SportDao
 import com.z1makoff.sport.ui.LocalUndo
 import com.z1makoff.sport.ui.formatDateTime
+import com.z1makoff.sport.ui.formatDay
 import com.z1makoff.sport.ui.theme.Ahead
 import com.z1makoff.sport.ui.theme.Behind
 import kotlinx.coroutines.launch
@@ -83,6 +92,20 @@ fun DetailScreen(dao: SportDao, workoutId: Long, onStart: () -> Unit, onEdit: ()
         attempts.sortedWith(compareBy<AttemptEntity> { it.startedAt }.thenBy { it.id }).mapNotNull {
             if (it.totalMs < bestSoFar) { bestSoFar = it.totalMs; it.id } else null
         }.toSet()
+    }
+
+    val context = LocalContext.current
+    val goalMode = remember { savedGoalMode(context) }
+    // Research topic 3: a real record attempt only every few weeks, by the length of the workout.
+    val nextAttempt = remember(attempts, exercises) {
+        var bestSoFar = Long.MAX_VALUE
+        var lastReal: AttemptEntity? = null
+        for (a in attempts.sortedWith(compareBy<AttemptEntity> { it.startedAt }.thenBy { it.id })) {
+            if (bestSoFar == Long.MAX_VALUE || isRealAttempt(a.totalMs, bestSoFar)) lastReal = a
+            bestSoFar = minOf(bestSoFar, a.totalMs)
+        }
+        val fi = best?.let { b -> roundDurations(decodeSplits(b.splits), exercises.size)?.let { paceStats(it)?.fiPct } }
+        nextAttemptAt(lastReal?.startedAt, best?.totalMs, fi)
     }
 
     Scaffold(
@@ -130,11 +153,18 @@ fun DetailScreen(dao: SportDao, workoutId: Long, onStart: () -> Unit, onEdit: ()
                         } else {
                             Text("Сегодня побей", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
-                                formatTime(goalMs(best.totalMs)!!),
+                                formatTime(goalFor(best.totalMs, goalMode)!!),
                                 fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 56.sp,
                                 color = MaterialTheme.colorScheme.primary,
                             )
                             Text("Рекорд ${formatTime(best.totalMs)} · ${formatDateTime(best.startedAt)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            nextAttempt?.takeIf { it > System.currentTimeMillis() }?.let {
+                                Text(
+                                    "Следующая попытка рекорда с ${formatDay(it)}. До тех пор делай её спокойно, без гонки: форме нужно время вырасти.",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
                         }
                     }
                 }

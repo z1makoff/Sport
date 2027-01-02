@@ -76,6 +76,14 @@ fun WeightEntity.point() = WeightPoint(LocalDate.parse(date), kg)
 fun MealEntity.meal() = Meal(LocalDate.parse(date), kcal)
 val SelfieEntity.localDate: LocalDate get() = LocalDate.parse(date)
 
+/** Per-day marks: food not fully logged (left out of the burn estimate) and how you feel, 1–5. */
+@Entity(tableName = "day_marks")
+data class DayMarkEntity(
+    @PrimaryKey val date: String,
+    val incomplete: Boolean,
+    val feeling: Int?,
+)
+
 @Entity(tableName = "weight_queue")
 data class WeightChange(@PrimaryKey val date: String, val token: String, val session: String)
 
@@ -137,6 +145,24 @@ abstract class BodyDao {
     )
     abstract fun recentMeals(): Flow<List<MealEntity>>
 
+    @Query("SELECT * FROM day_marks ORDER BY date DESC") abstract fun dayMarks(): Flow<List<DayMarkEntity>>
+    @Query("SELECT * FROM day_marks WHERE date = :date") abstract suspend fun dayMarkOn(date: String): DayMarkEntity?
+    @Upsert protected abstract suspend fun upsertDayMark(m: DayMarkEntity)
+    @Query("DELETE FROM day_marks WHERE date = :date") protected abstract suspend fun deleteDayMark(date: String)
+
+    private suspend fun saveMark(m: DayMarkEntity) =
+        if (!m.incomplete && m.feeling == null) deleteDayMark(m.date) else upsertDayMark(m)
+
+    @Transaction
+    open suspend fun setIncomplete(date: String, incomplete: Boolean) {
+        saveMark((dayMarkOn(date) ?: DayMarkEntity(date, false, null)).copy(incomplete = incomplete))
+    }
+
+    @Transaction
+    open suspend fun setFeeling(date: String, feeling: Int?) {
+        saveMark((dayMarkOn(date) ?: DayMarkEntity(date, false, null)).copy(feeling = feeling))
+    }
+
     @Query("SELECT * FROM selfies ORDER BY date DESC") abstract fun selfies(): Flow<List<SelfieEntity>>
     @Upsert abstract suspend fun upsertSelfie(s: SelfieEntity)
     @Query("DELETE FROM selfies WHERE date = :date") abstract suspend fun deleteSelfie(date: String)
@@ -164,8 +190,8 @@ abstract class BodyDao {
 }
 
 @Database(
-    entities = [WeightEntity::class, MealEntity::class, SelfieEntity::class, BodySettingsEntity::class, WeightChange::class],
-    version = 3,
+    entities = [WeightEntity::class, MealEntity::class, SelfieEntity::class, BodySettingsEntity::class, WeightChange::class, DayMarkEntity::class],
+    version = 4,
     exportSchema = false,
 )
 abstract class BodyDatabase : RoomDatabase() {
@@ -183,6 +209,10 @@ abstract class BodyDatabase : RoomDatabase() {
                         db.execSQL("ALTER TABLE settings ADD COLUMN weekly_goal INTEGER")
                         db.execSQL("ALTER TABLE settings ADD COLUMN weight_direction TEXT")
                         db.execSQL("ALTER TABLE settings ADD COLUMN weight_target REAL")
+                    }
+                }, object : Migration(3, 4) {
+                    override fun migrate(db: SupportSQLiteDatabase) {
+                        db.execSQL("CREATE TABLE IF NOT EXISTS `day_marks` (`date` TEXT NOT NULL, `incomplete` INTEGER NOT NULL, `feeling` INTEGER, PRIMARY KEY(`date`))")
                     }
                 }).build()
     }

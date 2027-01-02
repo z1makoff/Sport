@@ -97,8 +97,22 @@ import com.z1makoff.sport.core.formatTime
 import com.z1makoff.sport.core.formatWeight
 import com.z1makoff.sport.core.parseReps
 import com.z1makoff.sport.core.parseWeight
-import com.z1makoff.sport.core.planBeaten
-import com.z1makoff.sport.core.planLabel
+import com.z1makoff.sport.core.rangeBeaten
+import com.z1makoff.sport.ui.RpePicker
+import com.z1makoff.sport.core.planRangeLabel
+import com.z1makoff.sport.core.heavierBodyProgress
+import com.z1makoff.sport.core.LoadHint
+import com.z1makoff.sport.core.PastLift
+import com.z1makoff.sport.core.loadHint
+import com.z1makoff.sport.core.stallHint
+import com.z1makoff.sport.core.stallText
+import com.z1makoff.sport.core.tdeeByWeight
+import com.z1makoff.sport.core.dailyDeficit
+import com.z1makoff.sport.body.point
+import kotlinx.coroutines.flow.first
+import java.time.LocalDate
+import com.z1makoff.sport.core.loadHintText
+import com.z1makoff.sport.strength.lift
 import com.z1makoff.sport.core.recordState
 import com.z1makoff.sport.core.repsSummary
 import com.z1makoff.sport.core.restHint
@@ -117,6 +131,7 @@ import com.z1makoff.sport.ui.formatDay
 import com.z1makoff.sport.ui.hapticConfirm
 import com.z1makoff.sport.ui.hapticTick
 import com.z1makoff.sport.ui.theme.Ahead
+import com.z1makoff.sport.ui.theme.Behind
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -158,6 +173,10 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
     val items = remember { mutableStateListOf<EntryUi>() }
     var previous by remember { mutableStateOf<Pair<SessionEntity, Map<String, EntryEntity>>?>(null) }
     var history by remember { mutableStateOf<List<LiftResult>>(emptyList()) }
+    // Earlier workouts per exercise, newest first: load hints, body weight records, stalls.
+    var past by remember { mutableStateOf<Map<String, List<PastLift>>>(emptyMap()) }
+    // Food below the real burn (by weight trend), kcal a day; null = not enough data.
+    var deficit by remember { mutableStateOf<Int?>(null) }
     // The exercise opened by hand or by finishing the one before it; NONE = the first one with sets left.
     var openId by rememberSaveable { mutableLongStateOf(NONE) }
     var closing by remember { mutableStateOf(false) }
@@ -196,6 +215,14 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
         }
         history = dao.entriesBefore(s.startedAt, s.id)
             .map { LiftResult(it.name, it.weightKg, parseReps(it.reps).sumOf { r -> r ?: 0 }) }
+        past = dao.pastEntries(s.startedAt, s.id).groupBy { it.entry.name }.mapValues { (_, list) -> list.map { it.lift() } }
+        if (!s.finished) {
+            val day = sessionDate(s.startedAt)
+            val food = body.meals().first().groupBy { LocalDate.parse(it.date) }.mapValues { (_, v) -> v.sumOf { it.kcal } }
+            val incomplete = body.dayMarks().first().filter { it.incomplete }.map { LocalDate.parse(it.date) }.toSet()
+            val tdee = tdeeByWeight(body.weights().first().map { it.point() }, food, day, incomplete).first?.kcal
+            deficit = dailyDeficit(tdee, food, day, incomplete)
+        }
         // Already weighed today: no need to ask again. Old workouts keep the field so it can be corrected.
         askBodyWeight = s.bodyWeightKg == null || s.finished
         bodyWeight = s.bodyWeightKg?.let { formatKg(it) } ?: ""
@@ -245,7 +272,7 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
         else startRest(ui.entry.name, hint, ui.entry.restSec, source = "${ui.entry.id}:$set")
     }
 
-    fun finishWorkout() {
+    fun finishWorkout(rpe: Int? = null) {
         val current = session ?: return
         if (closing) return
         closing = true
@@ -259,6 +286,7 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
                             finished = true,
                             finishedAt = finishNow,
                             durationMs = sessionDurationMs(current.startedAt, finishNow),
+                            rpe = rpe,
                         )
                     )
                 }
@@ -350,7 +378,7 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
         Column(Modifier.fillMaxSize().padding(pad).imePadding()) {
             if (!s.finished) {
                 SetsProgress(done = doneSets, total = plannedSets)
-                PulseBar(restActive)
+                PulseBar(restActive, restDone = rest?.done == true)
             }
             LazyColumn(
                 state = listState,
@@ -393,6 +421,11 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
                         OpenExerciseCard(
                             ui = ui,
                             last = previous?.second?.get(ui.entry.name),
+                            // Only before the first set of a live workout.
+                            hint = if (!s.finished && ui.reps.all { it.isBlank() })
+                                loadHint(ui.entry.name, past[ui.entry.name].orEmpty(), ui.entry.weightKg) else null,
+                            stall = if (!s.finished && ui.reps.all { it.isBlank() })
+                                stallHint(past[ui.entry.name].orEmpty(), s.startedAt, deficit)?.let(::stallText) else null,
                             record = record(ui),
                             onChange = { change(index, it) },
                             onSetLogged = { set -> onSetLogged(index, set) },
@@ -453,6 +486,7 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
             dismissButton = { TextButton(onClick = { confirmFinish = false; confirmDelete = true }) { Text("Удалить") } },
         )
     } else if (confirmFinish) {
+        var rpe by remember { mutableStateOf<Int?>(null) }
         AlertDialog(
             onDismissRequest = { confirmFinish = false },
             title = { Text(if (allDone) "$dayName: всё сделано" else "Завершить тренировку?") },
@@ -466,7 +500,11 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
                         RecordState.FirstTime -> null
                     }
                 }
-                val heavier = items.filter { ui -> planBeaten(ui.entry.targetReps, ui.entry.sets, ui.reps.map { it.toIntOrNull() }) }
+                val heavierBody = items.mapNotNull { ui ->
+                    heavierBodyProgress(ui.entry.name, past[ui.entry.name].orEmpty(), ui.entry.weightKg, s?.bodyWeightKg, ui.totalReps)
+                        ?.let { "${ui.entry.name}: столько же повторов, а вес тела с поясом больше на ${formatKg(it)} кг" }
+                }
+                val heavier = items.filter { ui -> rangeBeaten(ui.entry.targetReps, ui.entry.targetRepsMax, ui.entry.sets, ui.reps.map { it.toIntOrNull() }) }
                 Column(
                     Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -476,13 +514,18 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
                         Text("Рекорды", color = Ahead, fontWeight = FontWeight.Bold)
                         records.forEach { Text(it) }
                     }
+                    if (heavierBody.isNotEmpty()) {
+                        Text("Сильнее с учётом веса тела", color = Ahead, fontWeight = FontWeight.Bold)
+                        heavierBody.forEach { Text(it) }
+                    }
                     if (heavier.isNotEmpty()) {
                         Text("План выполнен, в следующий раз можно добавить вес: " + heavier.joinToString(", ") { it.entry.name })
                     }
+                    RpePicker(rpe) { rpe = it }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { confirmFinish = false; finishWorkout() }) { Text("Завершить") }
+                TextButton(onClick = { confirmFinish = false; finishWorkout(rpe) }) { Text("Завершить") }
             },
             dismissButton = { TextButton(onClick = { confirmFinish = false }) { Text("Вернуться") } },
         )
@@ -522,6 +565,7 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
                             position = pos,
                             name = form.name,
                             targetReps = form.targetReps,
+                            targetRepsMax = form.targetRepsMax,
                             sets = form.sets,
                             weightKg = form.weightKg,
                             reps = formatReps(List(form.sets) { null }),
@@ -537,6 +581,7 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
                 initial = ExerciseFormValues(
                     name = dlg.ui.entry.name,
                     targetReps = dlg.ui.entry.targetReps,
+                    targetRepsMax = dlg.ui.entry.targetRepsMax,
                     sets = dlg.ui.entry.sets,
                     weightKg = dlg.ui.entry.weightKg,
                     restSec = dlg.ui.entry.restSec,
@@ -550,6 +595,7 @@ fun StrengthSessionScreen(dao: StrengthDao, body: BodyDao, sessionId: Long, onCl
                     val updatedEntry = dlg.ui.entry.copy(
                         name = form.name,
                         targetReps = form.targetReps,
+                        targetRepsMax = form.targetRepsMax,
                         sets = form.sets,
                         weightKg = form.weightKg,
                         restSec = form.restSec,
@@ -666,6 +712,30 @@ private fun RestButton(text: String, description: String, onClick: () -> Unit) {
     ) { Text(text) }
 }
 
+/** "Пробуем 82,5 кг?" with one tap to take the new weight. */
+@Composable
+private fun LoadHintRow(hint: LoadHint, onTake: (Double) -> Unit) {
+    val kg = when (hint) {
+        is LoadHint.AddWeight -> hint.kg
+        is LoadHint.AddBelt -> hint.kg
+        is LoadHint.MoreReps -> null
+    }
+    val why = when (hint) {
+        is LoadHint.AddWeight -> hint.why
+        is LoadHint.AddBelt -> hint.why
+        is LoadHint.MoreReps -> hint.why
+    }
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(12.dp)) {
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(loadHintText(hint), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                Text(why, style = MaterialTheme.typography.bodySmall)
+            }
+            if (kg != null) TextButton(onClick = { onTake(kg) }) { Text("Да, ${formatKg(kg)} кг") }
+        }
+    }
+}
+
 /** One segment per set, green when done. */
 @Composable
 private fun SetsProgress(done: Int, total: Int) {
@@ -732,6 +802,8 @@ private fun FoldedExerciseCard(ui: EntryUi, record: RecordState, onOpen: () -> U
 private fun OpenExerciseCard(
     ui: EntryUi,
     last: EntryEntity?,
+    hint: LoadHint?,
+    stall: String? = null,
     record: RecordState,
     onChange: (EntryUi) -> Unit,
     onSetLogged: (Int) -> Unit,
@@ -770,7 +842,7 @@ private fun OpenExerciseCard(
                     Text(e.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text(
                         if (last != null) "Прошлый раз: ${repsSummary(last.reps).ifEmpty { "—" }} · ${formatWeight(last.weightKg)}"
-                        else "План ${planLabel(e.targetReps, e.sets)}",
+                        else "План ${planRangeLabel(e.targetReps, e.targetRepsMax, e.sets)}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -800,6 +872,9 @@ private fun OpenExerciseCard(
                     )
                 }
             }
+
+            if (hint != null) LoadHintRow(hint) { kg -> view.hapticConfirm(); setWeight(kg) }
+            else if (stall != null) Text(stall, style = MaterialTheme.typography.bodySmall, color = Behind)
 
             val (recordText, recordColor) = when {
                 record is RecordState.Chase && record.left == 0 ->

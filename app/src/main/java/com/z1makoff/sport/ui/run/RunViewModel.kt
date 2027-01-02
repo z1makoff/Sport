@@ -18,7 +18,15 @@ import com.z1makoff.sport.core.buildSteps
 import com.z1makoff.sport.core.decodeSplits
 import com.z1makoff.sport.core.encodeSplits
 import com.z1makoff.sport.core.ghostDeltaMs
-import com.z1makoff.sport.core.goalMs
+import com.z1makoff.sport.core.PbGoalMode
+import com.z1makoff.sport.core.finishPush
+import com.z1makoff.sport.core.goalFor
+import com.z1makoff.sport.core.paceAdvice
+import com.z1makoff.sport.core.rescaledRounds
+import com.z1makoff.sport.core.roundDurations
+import com.z1makoff.sport.core.targetRounds
+import com.z1makoff.sport.core.targetSplits
+import com.z1makoff.sport.core.tooFastStart
 import com.z1makoff.sport.data.AttemptEntity
 import com.z1makoff.sport.data.SportDao
 import com.z1makoff.sport.rest.RestTimer
@@ -44,7 +52,18 @@ class RunViewModel(app: Application, private val dao: SportDao, private val work
     private var restSec = 0
     var recordTotalMs by mutableStateOf<Long?>(null); private set
     var recordSplitsMs by mutableStateOf(emptyList<Long>()); private set
-    val goalMs get() = goalMs(recordTotalMs)
+    private val prefs = app.getSharedPreferences("pacing", android.content.Context.MODE_PRIVATE)
+    /** Aim 1 s under the record, or with a 1% buffer (research topic 3; the default). */
+    var goalMode by mutableStateOf(if (prefs.getString("goal_mode", null) == PbGoalMode.OneSecond.name) PbGoalMode.OneSecond else PbGoalMode.Buffer); private set
+    /** Chase an even plan instead of the record's own splits (default). */
+    var evenGhost by mutableStateOf(prefs.getBoolean("even_ghost", true)); private set
+    val goalMs get() = goalFor(recordTotalMs, goalMode)
+    /** The plan per round and per step; empty when the record has no splits or fewer than 3 rounds. */
+    var planRoundsMs by mutableStateOf(emptyList<Long>()); private set
+    private var planSplitsMs = emptyList<Long>()
+    /** The ghost runs against the even plan (true) or the record itself. */
+    val ghostIsPlan get() = evenGhost && planSplitsMs.isNotEmpty()
+    private val stepsPerRound get() = if (rounds > 0) steps.size / rounds else steps.size
 
     var countdown by mutableStateOf(3); private set
     var elapsedMs by mutableLongStateOf(0L); private set
@@ -63,7 +82,41 @@ class RunViewModel(app: Application, private val dao: SportDao, private val work
 
     val currentStep: Step? get() = steps.getOrNull(splits.size)
     val nextStep: Step? get() = steps.getOrNull(splits.size + 1)
-    val ghostMs: Long? get() = ghostDeltaMs(elapsedMs, splits, recordSplitsMs, steps.size)
+    val ghostMs: Long? get() = ghostDeltaMs(elapsedMs, splits, if (ghostIsPlan) planSplitsMs else recordSplitsMs, steps.size)
+
+    /** While resting between rounds: the time for the next round so the goal still holds. */
+    val nextRoundTargetMs: Long? get() {
+        if (planRoundsMs.isEmpty() || stepsPerRound <= 0) return null
+        val done = splits.size / stepsPerRound
+        if (done == 0 || splits.size % stepsPerRound != 0) return null
+        return rescaledRounds(planRoundsMs, done, splits.last()).firstOrNull()
+    }
+
+    /** After the finish: how even the rounds were and what to do next time. */
+    val paceText: String? get() {
+        val rounds = roundDurations(splits.toList(), stepsPerRound) ?: return null
+        val goal = goalFor(minOf(recordTotalMs ?: Long.MAX_VALUE, result?.totalMs ?: Long.MAX_VALUE).takeIf { it != Long.MAX_VALUE }, goalMode)
+        return paceAdvice(rounds, goal?.let { targetRounds(rounds, it) })
+    }
+
+    fun chooseGoalMode(mode: PbGoalMode) {
+        goalMode = mode
+        prefs.edit().putString("goal_mode", mode.name).apply()
+        makePlan()
+    }
+
+    fun chooseEvenGhost(on: Boolean) {
+        evenGhost = on
+        prefs.edit().putBoolean("even_ghost", on).apply()
+    }
+
+    private fun makePlan() {
+        val goal = goalMs
+        val recRounds = roundDurations(recordSplitsMs, stepsPerRound)
+        val plan = if (goal == null || recRounds == null || recordSplitsMs.size != steps.size) null else targetRounds(recRounds, goal)
+        planRoundsMs = plan.orEmpty()
+        planSplitsMs = plan?.let { targetSplits(recordSplitsMs, stepsPerRound, it) }.orEmpty()
+    }
 
     init {
         viewModelScope.launch {
@@ -82,6 +135,7 @@ class RunViewModel(app: Application, private val dao: SportDao, private val work
         val best = bestAttempt(dao.attemptsOnce(workoutId).map { AttemptTimes(it.id, it.totalMs, decodeSplits(it.splits)) })
         recordTotalMs = best?.totalMs
         recordSplitsMs = best?.splitsMs.orEmpty()
+        makePlan()
     }
 
     private fun now(): Long = SystemClock.elapsedRealtime()
@@ -155,12 +209,23 @@ class RunViewModel(app: Application, private val dao: SportDao, private val work
         cues.vibrate()
         if (splits.size >= steps.size) { finish(t); return }
         val next = steps[splits.size]
+        val pace = if (next.exerciseIndex == 0) paceCue(t) else ""
         if (next.exerciseIndex == 0 && restSec > 0) {
             restUntilMs = t + restSec * 1000L
-            cues.say("Отдых $restSec секунд")
+            cues.say(pace + "Отдых $restSec секунд")
         } else {
-            announce(next)
+            announce(next, prefix = pace)
         }
+    }
+
+    /** Said at the end of a round: too fast a start, or the finishing push before the last round. */
+    private fun paceCue(t: Long): String {
+        if (planRoundsMs.isEmpty() || stepsPerRound <= 0) return ""
+        val done = splits.size / stepsPerRound
+        val actual = roundDurations(splits.toList(), stepsPerRound) ?: return ""
+        if (done == 1 && tooFastStart(actual[0], planRoundsMs[0])) return "Слишком быстро. Сбавь, рекорд берут во второй половине. "
+        if (done == rounds - 1 && finishPush(t, planRoundsMs.take(done).sum())) return "Последний раунд. Финишный рывок. "
+        return ""
     }
 
     fun undo() {
@@ -190,6 +255,7 @@ class RunViewModel(app: Application, private val dao: SportDao, private val work
         ticker?.cancel()
         phase = Phase.Finished
         TimerService.stop(getApplication())
+        rpe = null
         val prev = recordTotalMs
         viewModelScope.launch {
             val id = dao.insertAttempt(
@@ -213,6 +279,19 @@ class RunViewModel(app: Application, private val dao: SportDao, private val work
     private fun spokenSeconds(ms: Long): String {
         val s = (ms / 1000).coerceAtLeast(0)
         return if (s < 60) "$s сек" else "${s / 60} мин ${s % 60} сек"
+    }
+
+    var rpe by mutableStateOf<Int?>(null)
+        private set
+
+    /** Session RPE of the finished attempt, for the week load. */
+    fun chooseRpe(value: Int?) {
+        val r = result ?: return
+        rpe = value
+        if (!r.saved) return
+        viewModelScope.launch {
+            dao.attemptsOnce(workoutId).firstOrNull { it.id == r.attemptId }?.let { dao.updateAttempt(it.copy(rpe = value)) }
+        }
     }
 
     /** Throws away the finished attempt ("Не сохранять"). */
